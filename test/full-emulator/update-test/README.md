@@ -1,0 +1,136 @@
+# Running the radio's own updater on a package in the emulator
+
+EMULATOR ONLY. A separate test radio (firmware id `..._T`, own cache folder), so the normal emulator is
+never touched. Nothing here goes into a package.
+
+## Use (inside the build container)
+
+    # once
+    docker run --rm -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
+        test/full-emulator/update-test/emu.sh prepare
+    # layer + boot (the layer's patched sysupdate needs the gitignored build/re/update-test/sysupdate-5614-patch.txt,
+    # mounted at /re-update-test because build/ is the Docker volume in the container; --native does this itself)
+    docker run --rm -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro \
+        -v "$PWD/build/re/update-test":/re-update-test:ro rcd330-build \
+        test/full-emulator/update-test/emu.sh layer flash /work/build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST6.tar
+    docker run -d -t --name rcd330-flash -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
+        test/full-emulator/update-test/emu.sh run
+    docker logs rcd330-flash 2>&1 | tr -d '\r' | grep -a '^TEST'          # progress
+    docker exec rcd330-flash python3 -I /work/scripts/emulator-screenshot.py /tmp/s.png /tmp/mon.sock
+    docker logs rcd330-flash > build/update-test/<name>.log 2>&1; docker rm -f rcd330-flash
+
+`emu.sh run` gives the guest 1536 MiB (`RCD330_MEM`, applied to `tools/run_rcd330.sh` by
+`scripts/build-emulator.sh`). For a second package starting from the first one's result:
+`docker logs rcd330-flash 2>&1 | docker run -i --rm … emu.sh state <first pkg>` (checks every file's md5
+against what the guest printed), then `emu.sh layer flash <second pkg> /work/build/update-test-state/state.tar`.
+This needs the report (`TEST END`) of the first run; it has not been used yet.
+
+## What the layer holds (second cpio appended to the initramfs)
+
+- `/sysupdate/flag.ini` + `update_info.ini`: boot straight into update mode with the package name.
+- `/usb.img`: FAT image holding the package, attached to `/dev/loop0` by the rcS test lines.
+- `/etc/rc.d/rcS` (`rcS-update-test.diff` + `pathfix` in `emu.sh`): puts `/test/bin` first in `PATH`, where
+  `cp find xargs awk free` point to a full busybox (see below; the emulator's own `/bin/busybox` has only 50
+  applets and no `find`/`xargs`/`awk`/`free`, which the normal-mode menu needs), snapshots
+  `/opt`, `/pss1`, `/pss2` (md5 list + copies of `launch.sh` and both `stdplus.ini`), starts `/test/watch.sh`.
+- `/test/watch.sh`: every 10 s prints memory, file counts, running cp/tar/scripts, OOM lines; runs the
+  report once the install has been quiet for 60 s (or 60 s after `flag.ini` changes, or at the time limit). (`du` is useless here: files on the RAM root file system show 0 blocks.)
+- `/sbin/reboot` (`reboot-stub.sh`): the report (changed files with md5, diffs of the three files, CRLF
+  counts, version lines, base64 of the small changed files for `emu.sh state`), once, instead of rebooting.
+- `/bin/mount` (`mount-wrapper.sh`), `/pss1/config/sysupdate.conf` (stock, `ENABLE=1`), `/opt/sysupdate`
+  patched by `patch_sysupdate_for_emulator.py` (emulated VIP never answers the update handshake).
+
+## Native Mac emulator (14 Dec 2026)
+
+Same kit, with `--native` (see `docs/NATIVE-EMULATOR.md`). The layers go into the native emulator's own cache
+(`~/rcd330-native-emu`), the stick is a FAT32 image attached as a real USB stick (`--usb`), not a loop file.
+
+    E=test/full-emulator/update-test/emu.sh
+    $E layer flash std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar --native   # update mode, stick image built
+    $E run --stick --native        # report ends with TEST END (~2 min); stop: printf 'quit\n' | nc -U /tmp/mon.sock
+    $E state std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar --native          # console.log -> update-state.tar
+    $E layer installed --native; $E run --native                                 # normal boot of the result
+    $E layer flash std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar --state --native; $E run --stick --native
+    $E layer probe <pkg> --native  # normal boot + stick + /sysupdate watcher (menu path: hold Setup 6 s)
+    $E layer none --native         # back to the plain radio
+
+Nothing persists natively: each QEMU start, and also a `system_reset`, reloads the RAM root from the
+initramfs; a typed `reboot` does nothing. So the result of one run is carried to the next with `emu.sh state`.
+
+Results (WCPTEST8 then WCPREMOVE, logs and screenshots kept outside the repo):
+- Update mode, both packages: accepted, `PACK_TYPE` VW_PQ_PSS, config flags all 0 except middleware,
+  item `opt/wcp`; `before: nothing to do`; backup made and removed in < 1 s; `tar -xvf … opt/wcp -C /`;
+  `HostAppUpdate() end ret = 1`; after-script ran. Then `SendUpdateStatus 3` and handshake retries forever:
+  the emulated VIP never answers, so the reboot is never asked for (report after 60 s quiet).
+- WCPTEST8: `launch.sh` = stock + exactly the two lines, `opt/wcp/launch.sh.orig` = stock; `/pss1/stdplus.ini`
+  differs from stock only in `CUSTM_PQ`/`CUSTM_MQB` = `5614-WCP8`; `/pss2/wcp` not created.
+- Normal boot of that result: Setup > Software update shows "Software: 5614-WCP8" (no Hardware field on
+  that page); without an SD card `run.sh` waits its 5 min for a card and exits; no `/tmp/wcp`, nothing else of ours.
+- Normal-mode menu with the WCPREMOVE stick: "Select release" > "Are you sure…" > "Attention…" > Next:
+  package checked and accepted, `flag.ini` = `FLAG_UPDATE_HOST`, `update_info.ini` written (144 bytes, no
+  `[CODING]`), then `SendUpdateStatus 1` to the VIP 4 times and stop; the screen stays on "Attention".
+- WCPREMOVE: `/opt/launch.sh` and `/pss1/stdplus.ini` byte-identical to the stock firmware's, `/opt/wcp` and
+  `/pss2/wcp` gone. `/opt/stdplus.ini` is not the stock one, but only through the updater's own coding
+  restore (adds `RVC=0`), the same after either package; on the radio normal mode first copies
+  `/pss1/stdplus.ini` over it (seen: ENTRY_CMD), so that file is rewritten by every update anyway.
+
+## Results (13 Dec 2026, WCPTEST6)
+
+**Why the backup "never finished" before: not memory.** The emulator's init (`tools/arm_init/init.c`) sets
+`PATH=/opt:/usr/sbin:/usr/bin:/sbin:/bin:.`, and the firmware ships `usr/bin/cp`, which is really
+`lsusb` (usbutils 0.70, 48 KB). So every `cp` in the emulator runs lsusb: `cp: invalid option -- 'r'` +
+lsusb help (log `build/update-test/wcptest6-run1-cp-is-lsusb.log`; the same already happens at boot,
+`cp -a` in the filesystems script). `sysupdate` then just sits there. The real radio's etc/profile has
+`/bin` first, so there `cp` is busybox's (inferred; the real radio's init PATH is not known). Memory was
+not short: 1.4 GiB guest, ~1.15 GiB free throughout.
+
+Run 2 (PATH fixed for the test, 1536 MiB), log `build/update-test/wcptest6-run2.log`, screenshots
+`wcptest6-screen-*.png`. Seen:
+- package accepted, `before: nothing to do`;
+- backup done and removed within the first ~45 s (`/sysupdate/backup` gone by the first check);
+- `tar -xvf` listed all 17 `opt/wcp/*` files: the files came from the install, not from a state layer
+  (this run had none);
+- `/opt/wcp` then held 19 entries (folder + 17 files + 1 more), which fits the after-script's
+  `launch.sh.orig` (inferred: the report that would show it never ran);
+- screen "正在更新软件..." (updating software), progress 55 % → 99 % in ~6 min, then stuck at 99 %;
+  `flag.ini` stayed `FLAG_UPDATE_HOST` (rewritten without newline), no reboot request in 17 min; stopped
+  at t=1020 s on request, before the report, so `launch.sh` / `stdplus.ini` contents were **not** seen.
+
+Why it stops at 99 % (from the code, not proven): the `system("reboot")` and
+`cp /pss1/stdplus.ini /opt/` are in `sysupdate`'s VIP message handler, i.e. they run only when
+the VIP answers. The emulated VIP never answers update messages.
+
+## Next
+
+- To see the reboot path too: find which VIP message `sysupdate` waits for at 99 % and have the emulated
+  VIP (or a test-only patch of the copy) send it.
+
+## Results (14 Dec 2026, WCPPHONES: the Phones button's packages, native)
+
+- `layer flash …_WCPPHONES.tar --state --native` on the saved WCPTEST8 state, then `state … --state --native`
+  (adds the result to that state), `UT_WCPUI=1 layer installed --native` (normal boot; adds the emulator's GL
+  extras and a stand-in back end, the add-on itself comes in through the installed `launch.sh` line), then
+  `layer flash …_WCPREMOVE.tar --state --native`.
+- Results: `docs/phones-button-research.md` §12; logs and screens in `build/phones-research/step3/`.
+- Give `state` a log path without spaces.
+- Card-test restart (14 Dec 2026): `UT_WCPUI=1 UT_CARDTEST=1 emu.sh layer installed --native` boots the installed
+  state with a stand-in SD card (`cardtest-card.sh`) and a reporting `reboot` (`cardtest-reboot.sh`); the wireless
+  package's real `run.sh` arms the card and asks for the restart; `CARDTEST` lines show what is left for the
+  next boot. Results: `docs/phones-button-research.md` §12.
+
+## Results (14 Dec 2026, WCPTEST8 with SSH and the standby grace time, native, clean state)
+
+- `layer flash …_WCPTEST8.tar --native` (no `--state`): accepted, `m_vipNeedUpdate = 0`, `tar` listed the
+  `opt/wcp` files (new: `dropbearmulti`), after-script ran: `launch.sh` changed, `launch.sh.orig` = stock md5,
+  CUSTM 5614 → 5614-WCP8. `state` made from that log (all 29 changed files md5-equal to the guest).
+- `layer flash …_WCPREMOVE.tar --state --native`: `opt/launch.sh` and `pss1/stdplus.ini` back to the stock md5
+  (852709f2…, b6c289ac…), every `opt/wcp` file gone, CUSTM 5614. Logs: `build/phase3-runs/update-test-ssh/`.
+- Afterwards the native cache's `update-state.tar` was put back to the one that was there before (the hand-built
+  WCPTEST8 + WCPPHONES state) and the root file system to plain.
+- `UT_CARDTEST=2 UT_STANDBY=20 emu.sh layer installed --native` on that state (the test boot): boot.sh consumed the
+  marker, `wcpbind` failed as usual in the emulator (ramfs), `run.sh` ran the listen test, found no `wlan0`/`hci0` and
+  ended without its main loop ("SSH: needs the access point"). A second `run.sh` started by hand with `R=` a stand-in
+  root (real `/opt/wcp`, card, `/pss2`; fake `wlan0`/`hci0` folders and uptime) ran the main loop with the real
+  standby watcher: 16:1 standby/wake sent with `wcp-vmf` → every transition logged, clean end
+  (`build/phase3-runs/update-test-ssh/cardtest-boot2-standby.log`). The emulator's init does not reap orphans
+  (many zombies, also stock ones), so a zombie `wcp-vmf` after the watcher stops is expected there.

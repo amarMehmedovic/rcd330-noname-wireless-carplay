@@ -1,0 +1,20 @@
+#!/bin/busybox sh
+/bin/busybox mount -t proc proc /proc; /bin/busybox --install -s /bin; export PATH=/bin
+ifconfig lo 127.0.0.1 up; mount -t sysfs sys /sys; mount -t tmpfs t /tmp; mount -t tmpfs t /pss2; mount -t tmpfs /dev/mmcblk0p1 /sd
+echo "testpass123" > /sd/wcp-test
+# pretend adapters: one Wi-Fi, one Bluetooth controller with a phone that pairs
+for m in arc4 hmac sha256_generic ccm cfg80211 bluetooth; do insmod /opt/wcp/$m.ko; done
+insmod /t/avg.ko; insmod /t/mac80211.ko; insmod /t/mac80211_hwsim.ko radios=2; insmod /t/hci_vhci.ko
+mknod /dev/vhci c 10 $(grep vhci /proc/misc | { read n r; echo $n; })
+/vhci > /tmp/vc.log 2>&1 &
+sleep 1
+STEP=1 ROUNDS=60 sh /opt/wcp/run.sh &
+P=$!
+for i in $(seq 1 60); do grep -q "runs for 10 minutes" /sd/wcp-result.txt 2>/dev/null && break; sleep 1; done
+printf 'network={\n ssid="RCD330-TEST"\n psk="testpass123"\n}\n' > /tmp/w.conf; ifconfig wlan1 up
+/t/wpa_supplicant -i wlan1 -D nl80211 -c /tmp/w.conf > /tmp/w.log 2>&1 &
+sleep 12; ifconfig wlan1 192.168.43.10 netmask 255.255.255.0 up; sleep 3
+sleep 5; /t/phone wlan1 192.168.43.10 127.0.0.1
+wait $P
+echo "===== RESULT"; sed '/== kernel log/q' /sd/wcp-result.txt; ls /sd; grep -E "CONNECTED" /tmp/w.log; grep confirmed /tmp/vc.log
+poweroff -f

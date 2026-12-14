@@ -1,0 +1,32 @@
+[package]
+name = "airplay-pair-test"
+version = "0.1.0"
+edition = "2021"
+description = "Test receiver: a real iPhone pairs over Wi-Fi with wcpd's HomeKit pairing code (wcpd/src/hap.rs). Windows, macOS, Linux."
+publish = false
+
+[[bin]]
+name = "airplay_pair_test"
+path = "src/main.rs"
+
+[dependencies]
+# The same crates and versions wcpd uses for hap.rs (included from ../../wcpd/src/hap.rs).
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hkdf = "0.12"
+sha2 = { version = "0.10", default-features = false }
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+# Random numbers from the operating system (Windows, macOS, Linux).
+getrandom = "0.2"
+# mDNS socket options std lacks (SO_REUSEADDR before bind, so it can share UDP 5353 with the system).
+socket2 = { version = "0.5", features = ["all"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+
+# Not part of any other workspace.
+[workspace]

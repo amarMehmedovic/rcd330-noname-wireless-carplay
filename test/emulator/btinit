@@ -1,0 +1,12 @@
+#!/bin/busybox sh
+/bin/busybox mount -t proc proc /proc; /bin/busybox --install -s /bin; export PATH=/bin
+mount -t sysfs sys /sys; mount -t tmpfs t /tmp; mount -t tmpfs t /pss2; mkdir -p /tmp/run/wcp /pss2/wcp
+insmod /m/bluetooth.ko enable_mgmt=1; insmod /m/rfcomm.ko; insmod /m/hci_vhci.ko
+mknod /dev/vhci c 10 $(grep vhci /proc/misc | { read n r; echo $n; })
+/vhci & sleep 2
+printf 'WCP_HCI=hci0\nWCP_NAME=RCD330 AIR\nWCP_SSID=RCD330\nWCP_PSK=testpass123\nWCP_HOOK_WAIT=1\n' > /tmp/ap.env
+/wcpd /tmp/ap.env > /tmp/wcpd.log 2>&1 &
+sleep 30
+echo "===== WCPD"; cat /tmp/wcpd.log
+echo "===== saved key bytes: $(cat /pss2/wcp/bt-keys | busybox hexdump -C | head -2)"; ls /pss2/wcp
+poweroff -f

@@ -1,0 +1,13 @@
+carplayd/
+build/
+target/
+*.tar
+*.ko
+.DS_Store
+
+# Ready-to-flash update packages (built from your own firmware; never commit)
+flash/*
+!flash/README.md
+
+# Local notes for Claude Code (private working notes, never published)
+CLAUDE.local.md

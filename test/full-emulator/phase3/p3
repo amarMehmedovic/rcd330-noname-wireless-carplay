@@ -1,0 +1,256 @@
+#!/bin/sh
+# EMULATOR ONLY. Manual step 3c commands for pass M (see phase3.sh). Installed as /opt/p3, which is on
+# the PATH of the emulator's console shell. Usage: p3 <command> [seconds]
+#
+# Step 3c, §13 of docs/phase3-airplay-server.md: the HMI keeps the CarPlay page (29) only when it believes a
+# CarPlay iPhone is attached by USB and authenticated (a flag in its App-Connect proxy). On the car connect_mgr tells it
+# so (VMF 200:1 "iOS device added, USB device mode", then 201:8 "iOS link step 2 = authentication success").
+# "p3 plug" and "p3 auth" send those messages as connect_mgr would; "p3 unplug" undoes them.
+# §14: the radio's media process also listens to 200:1 and mounts an iOS add (type byte 1) as an iPod
+# ("Loading iPod...", later an error page). The HMI stores the USB mode before it looks at the type, and step 2
+# only checks the USB mode, so "p3 plug" now sends the add with type 0: media ignores it, the HMI still sets the
+# flag. "p3 unplug" clears the flag with step 3 (authentication failed) first, because a type-0 remove does not.
+# The old iOS-typed messages stay as plug-ios / unplug-ios / carplay-ios, for comparison.
+# §15: the "connecting" screen (HMI page 113) is not one message. The HMI shows it itself when it starts CarPlay
+# for a phone it knows: CarPlay offered in 200:1 (apps bit 16, not 2), the phone's serial (201:4) in its App-Connect
+# list with "CarPlay" chosen, then step 5. "p3 connecting" / "p3 carplay-connecting" do that (runs C1, R1).
+B=/opt/dbg/busybox
+V=/opt/phase3/vmftool
+# a live wcpd (run V2: dead wcpd processes stay as zombies in the emulator, and pidof still lists them)
+wcpd_alive() { for p in $($B pidof wcpd wcpd-audio); do $B grep -q '^State:.*Z' /proc/$p/status 2>/dev/null || return 0; done; return 1; }
+state() { $B grep -o "i_currentState is CPA_STATE_[A-Z_]*" /tmp/app.log 2>/dev/null | $B tail -1 | $B sed 's/.*CPA_STATE_//'; }
+case "$1" in
+plug) A=${2:-10}   # apps bits as the HMI reads them (§15): 16 = CarPlay offered, 2 = CarLife, 8 = always set.
+    # 10 (the §13 value) offers CarLife, not CarPlay; the page-29 flag does not depend on it (M4, M5)
+    # type 0 (not iOS): media ignores it (no iPod mount); the HMI still stores USB mode 1 for step 2 (§14)
+    echo "send 200:1 [0 0 1 $A 0] (device added, type 0 so media ignores it, USB device mode = CarPlay, apps $A)"
+    $V send 200 1 0 0 1 "$A" 0 ;;
+plug-ios) A=${2:-10}   # the §13 way, as connect_mgr sends it for a cable iPhone. The HMI then shows "Loading iPod..."
+    # until unplug: media mounts it as an iPod and may later report an error (page 119) (§14)
+    echo "send 200:1 [0 1 1 $A 0] (as connect_mgr: iOS device added, USB device mode = CarPlay, apps $A)"
+    $V send 200 1 0 1 1 "$A" 0 ;;
+unauth) echo "send 201:8 [3 0] (iOS link step 3 = authentication failed: clears the HMI's CarPlay-authenticated flag)"
+    $V send 201 8 3 0 ;;
+auth) echo "send 201:8 [2 1] (as connect_mgr: iOS link step 2 = authentication success, CarPlay available)"
+    $V send 201 8 2 1 ;;
+ident) echo "send 201:8 [5 1] (as connect_mgr: iOS link step 5 = identification success; the HMI then sends"
+    echo "  129:14 to the CarPlay app itself and may start CarPlay (129:20) on its own)"
+    $V send 201 8 5 1 ;;
+unplug) "$0" unauth   # a type-0 remove does not clear the flag; step 3 does (while the USB mode is still 1)
+    echo "send 200:1 [1 0 0 10 0] (device removed, type 0 so media ignores it; resets the HMI's USB mode)"
+    $V send 200 1 1 0 0 10 0 ;;
+unplug-ios) echo "send 200:1 [1 1 0 10 0] (as connect_mgr: iOS device removed; media also gets it)"
+    $V send 200 1 1 1 0 10 0 ;;
+serial) N=${2:-WCPEMU01}   # as connect_mgr: the phone's serial number (201:4, text from byte 0, max 49 chars).
+    # The HMI's App-Connect phone list is keyed on exactly this text (strcmp), so one phone = one fixed serial.
+    # Leave it out to use the default: in run C1 serials typed on the console arrived with digits garbled
+    # ("WCPEMU02" became "WCPEMU??" and "WCPEMU?2"), so each run looked like a new phone (§15).
+    case "$N" in *[!A-Za-z0-9._:-]*) echo "serial \"$N\" has odd characters (console garbling?); not sent"; exit 1;; esac
+    [ ${#N} -le 49 ] || { echo "serial longer than 49 characters; not sent"; exit 1; }
+    set --; r=$N; while [ -n "$r" ]; do c=${r%"${r#?}"}; r=${r#?}; set -- "$@" "$(printf %d "'$c")"; done
+    echo "send 201:4 serial \"$N\" = bytes $* 0 (the HMI looks it up in its App-Connect phone list)"
+    $V send 201 4 "$@" 0 ;;
+connecting) N=${2:-WCPEMU01}   # §15 (runs C1, R1): plug offering CarPlay, serial, auth, ident. Expect for a new
+    # serial the question "Apple CarPlay: new device detected..." (tap to connect), for a known one the
+    # "connecting" page at ident. Either way the HMI may then start CarPlay itself (129:14 + 129:20).
+    # Note: the serial is stored in the HMI's App-Connect phone list (emulator PSS only).
+    "$0" plug 24; sleep 2; "$0" serial "$N" || exit 1; sleep 1; "$0" auth; sleep 1; "$0" ident
+    i=0; while [ $i -lt 20 ] && ! $B netstat -lnt 2>/dev/null | $B grep -q ":5000 "; do sleep 1; i=$((i+1)); done
+    if [ $i -lt 20 ]; then echo "port 5000 listening after ${i}s: the HMI started CarPlay itself; now run: p3 phone 40"
+    else echo "no CarPlay start after 20 s: if a question is on screen, tap Apple CarPlay / connect, then run"
+        echo "  p3 start; p3 phone 40   (or without the question: p3 connected; p3 start; p3 phone 40)"; fi ;;
+carplay-connecting) "$0" connecting "${3:-WCPEMU01}" || exit 1
+    $B netstat -lnt 2>/dev/null | $B grep -q ":5000 " || { "$0" connected; sleep 2; "$0" start; }
+    "$0" phone "${2:-40}"; sleep 3; "$0" unplug-reset ;;
+unplug-reset) # §15 (run R1): as a cable phone leaving. Only an iOS-typed remove resets the HMI's "connecting page
+    # already shown" flag (and the authenticated flag); after a type-0 unplug the next known-phone start skips
+    # the connecting page. media also gets this remove; in R1 that gave no mount or error page.
+    "$0" unauth; "$0" unplug-ios ;;
+connected) echo "send 129:14 HMI_CARPLAY_NOTIFY_CONNECTED (phone connected)"; $V send 129 14 ;;
+start) echo "send 129:20 HMI_CARPLAY_REQ_ESTABLISH_CARPLAY (start CarPlay)"; $V send 129 20
+    i=0; while [ $i -lt 30 ] && ! $B netstat -lnt 2>/dev/null | $B grep -q ":5000 "; do sleep 1; i=$((i+1)); done
+    echo "port 5000 listening after ${i}s" ;;
+phone) S=${2:-20}; echo "fake wired iPhone session for $S s (the CarPlay page should come up ~4 s in)"
+    cd /opt && /opt/phase3/apclient -L 1 -T "$S" -Q 5 -m 1,1 -E 2>&1 | $B tail -5; echo "session ended" ;;
+carplay|carplay-ios) # with the "device attached" messages (§13, §14): the CarPlay page should stay up for the
+    # whole session. carplay = type-0 messages (no iPod mount); carplay-ios = the §13 iOS-typed ones (iPod mount)
+    S=; [ "$1" = carplay-ios ] && S=-ios
+    "$0" plug$S; sleep 1; "$0" auth; sleep 2
+    echo "CarPlay app state: $(state)"
+    "$0" connected; sleep 2
+    echo "CarPlay app state: $(state)"
+    "$0" start; "$0" phone "${2:-20}"
+    sleep 3; "$0" unplug$S ;;
+carplay-nodev) # the old way (step 3c up to §12): no device messages, the page drops back to App-Connect
+    "$0" connected; sleep 2; "$0" start; "$0" phone "${2:-20}" ;;
+app) echo "App key (evdev code 4, unconfirmed for 5614)"; $V key 4 ;;
+pattern) case "$2" in off) : > /tmp/p3-nopattern; echo "test pattern off (from the next repaint)";;
+    *) rm -f /tmp/p3-nopattern; echo "test pattern on";; esac ;;
+vmf) $B tail -n "${2:-20}" /tmp/vmf.log ;;
+applog) $B tail -n "${2:-20}" /tmp/app.log ;;
+# ---- wireless test (docs/translator-design.md §10 "With the VMF radio side"): every command is a digit-free word,
+# because the console garbles typed digits (run C1). The translator does the whole radio side itself.
+wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wireless-vmf-cable|wireless-vmf-dongle|wireless-vmf-opus|wireless-vmf-term|wireless-vmf-standby)
+    W=/opt/phase3; G=/tmp/wcpt-g; S=${P3_SECS:-40}; F="--timeout 120"
+    # -opus: the opus audio preset (wcpd-audio) and the fake iPhone's compressed-audio sequence (102 AAC media,
+    # 100 Opus voice + microphone, 101 Opus alerts, partial TEARDOWNs; about 8 s, then video until S)
+    case "$1" in *-opus) P3_AUDIO=opus; F="$F --streams screen --audio-plan $W/audio" ;; esac
+    # test-only phone address (the emulator has no Bluetooth); "other"/"noconnect" = a second, new phone
+    BT=AA:BB:CC:DD:EE:01; case "$1" in *-other) BT=AA:BB:CC:DD:EE:02 ;; *-noconnect) BT=AA:BB:CC:DD:EE:03 ;; esac
+    # the phone's name for the App-Connect tile (VMF 201:3); P3_NAME= (empty) for none, P3_NAME='...' for another
+    N=${P3_NAME-Test’s iPhone}
+    # P3_AUDIO=<preset> (e.g. opus): the translator with the audio decoders (wcpd-audio) and that preset;
+    # give the fake iPhone its audio sequence with P3_FAKE="--streams screen --audio-plan /opt/phase3/audio"
+    TB=wcpd; [ -n "${P3_AUDIO:-}" ] && TB=wcpd-audio
+    if wcpd_alive && ! $B grep -qxF "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N" /tmp/wcpt.env 2>/dev/null; then
+        echo "translator runs with another test phone, name or audio preset: restarting it"; $B killall wcpd wcpd-audio 2>/dev/null; sleep 2
+    fi
+    if ! wcpd_alive; then
+        mkdir -p $G/sys/class/net/lo $G/proc/net /tmp/wcp-state /tmp/fp-state
+        ln -sf /proc/net/tcp $G/proc/net/tcp; ln -sf /proc/net/tcp6 $G/proc/net/tcp6
+        echo "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N" > /tmp/wcpt.env
+        # a fresh log, so the wait below cannot see an older translator's "listening" line (run V2)
+        [ -f /tmp/wcpt.out ] && $B cat /tmp/wcpt.out >> /tmp/wcpt.out.old; : > /tmp/wcpt.out
+        echo "starting the translator (VMF radio side, test phone $BT, name \"$N\")"
+        WCP_PHONE_NAME="$N" WCP_PHONES_FILE=/tmp/wcpt-no-phones WCP_GUARD_ROOT=$G WCP_STATE_DIR=/tmp/wcp-state WCP_RADIO=127.0.0.1:5000 WCP_TRANSLATE_PORT=7000 \
+        WCP_RADIO_HOOK=vmf WCP_VMF_HELPER=$W/wcp-vmf WCP_PHONE_BT=$BT WCP_VMF_LOG=/tmp/wcp-vmf.txt WCP_AUDIO=${P3_AUDIO:-} WCP_POWER_FILE=/tmp/wcp/power \
+            $B setsid $W/$TB --translate lo /tmp/wcpt.log >> /tmp/wcpt.out 2>&1 < /dev/null &
+        # (setsid + no "wait" for it below: run V1 hung in "wait", which also waited for wcpd)
+        echo $! > /tmp/wcpt.pid
+        i=0; while [ $i -lt 30 ] && ! $B grep -q "listening on port" /tmp/wcpt.out; do sleep 1; i=$((i+1)); done
+        $B grep -m1 "translator:" /tmp/wcpt.out
+    fi
+    case "$1" in
+    *-noconnect) F="$F --expect-refusal"; echo "new phone: do NOT tap Connect; expect a refusal after about 60 s" ;;
+    *-other) echo "new phone: tap Connect on the question" ;;
+    *-cable) F="$F --expect-drop"; S=60
+        ( sleep 30; echo "== cable in (as connect_mgr: 200:1 iOS device added, then its name \"iPhone\" 201:3)"; $V send 200 1 0 1 1 24 0
+          sleep 1; $V send 201 3 105 80 104 111 110 101 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+          sleep 15; echo "== cable out (200:1 iOS device removed)"; $V send 200 1 1 1 0 24 0 ) & ;;
+    *-dongle) F="$F --expect-drop"; S=60
+        ( sleep 30; echo "== dongle out (guard: lo gone)"; rmdir $G/sys/class/net/lo
+          sleep 10; mkdir -p $G/sys/class/net/lo; echo "== dongle back" ) & ;;
+    *-term) F="$F --expect-drop"; S=60
+        ( sleep 30; P=$($B pidof $TB); echo "== TERM to $TB $P (as run.sh does at the end of a test)"; kill $P
+          i=0; while kill -0 $P 2>/dev/null && [ $i -lt 12 ]; do sleep 1; i=$((i+1)); done
+          kill -0 $P 2>/dev/null && { echo "== $TB still running after 12 s: KILL"; kill -9 $P; } || echo "== $TB exited after about $i s"
+          echo "== wcp-vmf after the stop: $($B pidof wcp-vmf || echo gone)" ) & ;;
+    *-standby) F="$F --expect-drop"; S=60   # run.sh's standby watcher, then the VIP's standby given to the real pwr_agent
+        mkdir -p /tmp/wcp
+        # (a pid file, never an empty "kill -0": busybox takes "" as 0, the own process group, and succeeds)
+        P=$(cat /tmp/wcp/power.pid 2>/dev/null)
+        if [ -z "$P" ] || ! kill -0 "$P" 2>/dev/null; then
+            $B setsid $W/wcpd --power-watch /tmp/wcp/power $W/wcp-vmf > /tmp/wcp/power.log 2>&1 < /dev/null &
+            echo $! > /tmp/wcp/power.pid; echo "standby watcher started (pid $!)"
+        fi
+        ( sleep 30; echo "== standby: 16:1 [3,2,0,0] to pwr_agent (as the VIP at ignition off)"; $V send 16 1 3 2 0 0
+          sleep 20; echo "== power file: $($B tr '\n' ' ' < /tmp/wcp/power)"
+          echo "== wake: 16:1 [3,3,0,1] to pwr_agent"; $V send 16 1 3 3 0 1
+          sleep 3; echo "== power file: $($B tr '\n' ' ' < /tmp/wcp/power)" ) & ;;
+    esac
+    BG=$!
+    $W/fake-iphone 127.0.0.1 7000 /tmp/fp.json --state /tmp/fp-state --h264 $W/frame.h264 \
+        --modes 1,1 --answer-modes --seconds "$S" --fps ${P3_FPS:-5} $F $P3_FAKE > /tmp/fp.out 2>&1
+    echo "fake iPhone exit $?"; $B grep -v "screen frame #" /tmp/fp.out | $B tail -8
+    sleep 4; case "$1" in *-cable|*-dongle|*-term|*-standby) wait $BG ;; esac
+    case "$1" in *-standby) echo "-- watcher:"; $B tail -6 /tmp/wcp/power.log; echo "-- translator (power):"; $B grep "power" /tmp/wcpt.out | $B tail -8 ;; esac
+    echo "-- translator (vmf):"; $B grep "vmf" /tmp/wcpt.out | $B grep -v "heartbeat" | $B tail -22
+    echo "-- flag: $(cat /tmp/wcp/wireless-session 2>&1 | $B tr '\n' ' ')" ;;
+ssh-test) # SSH as run.sh starts it (docs/WCPTEST8-STEPS.md "SSH"): the same dropbear command line and key folder, on
+    # 192.168.43.1 as an alias of lo (the emulator has no Wi-Fi), then a login with the test-only client
+    W=/opt/phase3; K=/pss2/wcp/ssh; D=$W/dropbearmulti
+    $B ifconfig lo:1 192.168.43.1 netmask 255.255.255.255 up
+    mkdir -p $K && chmod 700 $K
+    [ -s /tmp/ssh-client ] || $D dropbearkey -t ed25519 -f /tmp/ssh-client > /dev/null 2>&1
+    $D dropbearkey -y -f /tmp/ssh-client | $B grep "^ssh-ed25519" > $K/authorized_keys; chmod 600 $K/authorized_keys
+    [ -s $K/host_ed25519 ] || $D dropbearkey -t ed25519 -f $K/host_ed25519 > /dev/null 2>&1
+    echo "-- host key: $($D dropbearkey -y -f $K/host_ed25519 | $B grep Fingerprint)"
+    echo "-- $(ls -ldn /pss2 /pss2/wcp $K $K/authorized_keys | $B tr '\n' ';')"
+    $D dropbear -F -E -j -k -T 3 -p 192.168.43.1:22 -r $K/host_ed25519 -D $K -P /tmp/dropbear.pid > /tmp/ssh.log 2>&1 &
+    P=$!; sleep 2
+    echo "-- listening: $($B netstat -lnt | $B grep ':22 ')"
+    echo "-- login with the key:"; $W/dbclient-test -y -i /tmp/ssh-client root@192.168.43.1 'grep "^Uid:" /proc/self/status; ps | grep -c dropbear' < /dev/null 2>&1 | $B tail -3
+    echo "-- with a terminal (the radio has only two old BSD ptys, no /dev/ptmx):"
+    $W/dbclient-test -t -y -i /tmp/ssh-client root@192.168.43.1 'ls -l /proc/self/fd/0' 2>&1 | $B tail -2
+    echo "-- login without a key (must fail, no password asked):"; $W/dbclient-test -y root@192.168.43.1 true < /dev/null 2>&1 | $B tail -2
+    echo "-- on 127.0.0.1 (must be refused):"; $W/dbclient-test -y -i /tmp/ssh-client root@127.0.0.1 true < /dev/null 2>&1 | $B tail -1
+    kill $P; sleep 1; echo "-- dropbear after kill: $($B pidof dropbearmulti || echo gone)"
+    echo "-- server log:"; $B tail -8 /tmp/ssh.log ;;
+wlog) $B tail -n "${2:-40}" /tmp/wcpt.out ;;
+vlog) $B tail -n "${2:-40}" /tmp/wcp-vmf.txt ;;
+flog) $B tail -n "${2:-30}" /tmp/fp.out ;;
+bindcheck) # why wcpbind's bind mount gave EINVAL in run V1 (emulator root file system vs wcpbind)
+    echo "-- /proc/mounts:"; cat /proc/mounts
+    for d in / /opt /opt/lib /tmp; do echo "$d: $($B stat -f -c %T $d 2>&1)"; done
+    mkdir -p /tmp/bc; echo A > /tmp/bc/a; echo B > /tmp/bc/b; echo C > /opt/p3bc
+    $B mount --bind /tmp/bc/a /tmp/bc/b && echo "file tmp over tmp: OK, reads $(cat /tmp/bc/b)" || echo "file tmp over tmp: FAILED"
+    $B umount /tmp/bc/b 2>/dev/null
+    $B mount --bind /tmp/bc/a /opt/p3bc && echo "file tmp over opt: OK, reads $(cat /opt/p3bc)" || echo "file tmp over opt: FAILED"
+    $B umount /opt/p3bc 2>/dev/null
+    $B mount --bind /opt/p3bc /tmp/bc/b && echo "file opt over tmp (wcpbind step 1): OK, reads $(cat /tmp/bc/b)" || echo "file opt over tmp: FAILED"
+    $B umount /tmp/bc/b 2>/dev/null
+    mkdir -p /tmp/bc/d; $B mount --bind /opt /tmp/bc/d && echo "dir opt over tmp: OK" || echo "dir opt over tmp: FAILED"
+    $B umount /tmp/bc/d 2>/dev/null
+    rm -f /opt/p3bc; rm -rf /tmp/bc ;;
+pluglog) $B tail -n "${2:-30}" /tmp/wcp/devplugin.log ;;
+wstat) echo "wcpd $($B pidof wcpd) (alive: $(wcpd_alive && echo yes || echo no))  wcp-vmf $($B pidof wcp-vmf)  carplayd $($B pidof carplayd)  carplay_App $($B pidof carplay_App) ($(state))  plug-in $(cat /tmp/p3-devplug 2>/dev/null)"
+    echo "flag: $(cat /tmp/wcp/wireless-session 2>&1 | $B tr '\n' ' ')"
+    $B netstat -tln 2>/dev/null | $B grep -E ":(5000|7000) "; /opt/wcp/plugin/wcpbind status 2>/dev/null | $B tail -4 ;;
+fallback-devshim) # the dual-mode plug-in did not work: carplayd + carplay_App again, with devshim (no bind mounts)
+    $B killall wcpd wcpd-audio 2>/dev/null; $B killall -9 carplay_App carplayd 2>/dev/null; sleep 2
+    /opt/wcp/plugin/wcpbind off 2>&1 | $B tail -2
+    $B cp /opt/phase3/devshim.so /opt/lib/libCarPlayPlatformDevice.so; rm -f /tmp/devshim.log; echo devshim > /tmp/p3-devplug
+    cd /opt; export LD_LIBRARY_PATH=/opt/lib:$LD_LIBRARY_PATH
+    LD_PRELOAD="$LD_PRELOAD /opt/phase3/liblocktrace.so /opt/phase3/libaptrace.so" _=/opt/carplayd ./carplayd; sleep 2
+    ( LD_PRELOAD="$LD_PRELOAD /opt/phase3/libapplog.so" ./carplay_App > /tmp/app.log 2>&1 ) &
+    i=0; while [ $i -lt 30 ] && ! $B grep -q Init /tmp/devshim.log 2>/dev/null; do sleep 1; i=$((i+1)); done
+    echo "carplayd $($B pidof carplayd) carplay_App $($B pidof carplay_App); devshim Init after ${i}s" ;;
+status) echo "carplayd $($B pidof carplayd)  carplay_App $($B pidof carplay_App) ($(state))  hmi $($B pidof hmi)"
+    $B netstat -tn 2>/dev/null | $B grep -E ":(3722|5000) " ;;
+*) cat <<H
+manual step 3c (type each line, then Enter):
+  p3 carplay [s]  the whole thing: plug, auth, connected, start, fake iPhone session (s seconds, default 20),
+                  unplug. The CarPlay page should stay up for the whole session, with no "Loading iPod..."
+  p3 carplay-ios [s]    the same with the old iOS-typed plug/unplug ("Loading iPod...", maybe an error page later)
+  p3 connecting [serial]  (§15) plug offering CarPlay, serial, auth, ident. A new serial gets the new-device
+                  question (tap Connect); a known one gets the "connecting" page and the HMI starts CarPlay itself.
+                  Best without a serial (default WCPEMU01): typed digits got garbled on the console in run C1
+  p3 carplay-connecting [s] [serial]  the same, then (if the HMI did not start CarPlay) connected+start, session,
+                  unplug-reset. Run it twice: the second time there is no question, only the connecting page
+  p3 unplug-reset unauth, then the iOS-typed remove (resets the "connecting page shown" flag)
+  p3 serial [text]  as connect_mgr: the phone's serial number    (VMF 201:4)
+  p3 carplay-nodev [s]  the same without plug/auth/unplug (the page drops back to App-Connect after <1 s)
+  p3 plug [apps]  "device attached in CarPlay USB mode", type 0 so media ignores it (VMF 200:1, apps default 10)
+  p3 plug-ios [apps]  the same as connect_mgr sends it for an iPhone (media mounts it as an iPod)
+  p3 auth         as connect_mgr: "iPhone authenticated"                  (VMF 201:8 step 2)
+  p3 ident        as connect_mgr: "iPhone identified" (optional; the HMI then sends 129:14 itself, run M5)
+  p3 unauth       "authentication failed": clears the authenticated flag  (VMF 201:8 step 3)
+  p3 unplug       unauth, then "device removed", type 0                   (VMF 200:1)
+  p3 unplug-ios   "iPhone removed" as connect_mgr sends it (media gets it too)
+  p3 connected    tell the CarPlay app "phone connected"   (VMF 129:14)
+  p3 start        ask for CarPlay, waits for port 5000     (VMF 129:20)
+  p3 phone [s]    fake wired iPhone session
+  p3 pattern off|on  stop/allow the screen test band (emulator screen shim; on by default)
+  p3 app          press App from inside the radio (may do nothing; try your window's App button too)
+  p3 vmf [n]      last n internal radio messages      p3 applog [n]  last n CarPlay app log lines
+  p3 status       what is running
+after a session ends, run "p3 carplay" again for the next one
+wireless test (translator with its own VMF radio side; no digits needed):
+  p3 wireless-vmf         translator + fake iPhone (test phone ...:01), 40 s. First time: tap Connect on page 115
+  p3 wireless-vmf-again   the same phone again: no question, page 113, then 29
+  p3 wireless-vmf-cable   a session; 30 s in, connect_mgr's "iOS device added" (cable); the translator must stop
+  p3 wireless-vmf-dongle  a session; 30 s in, the Wi-Fi interface disappears (guard tree)
+  p3 wireless-vmf-term    a session; 30 s in, TERM to wcpd (as run.sh): clean end (TEARDOWN, 201:8 [3,0], remove), exit
+  p3 wireless-vmf-standby a session; 30 s in, the VIP's standby to pwr_agent: run.sh's watcher sees 12:1 [2..], the
+                          translator ends the session cleanly; 20 s later the wake (16:1 RUN)
+  p3 ssh-test             dropbear as run.sh starts it (192.168.43.1 on lo), key login, no-key login refused
+  p3 wireless-vmf-opus    the opus audio preset (wcpd-audio): AAC media, Opus voice + mic, Opus alerts (aptrace
+                          logs the radio's Swap16Mem calls: P3 console)
+  p3 wireless-vmf-other   a second, new phone (...:02): tap Connect
+  p3 wireless-vmf-noconnect  a new phone, do not tap: the start times out once, no retry
+  P3_NAME='...' p3 wireless-vmf   another name for the App-Connect tile (201:3; default "Test’s iPhone", empty: none)
+  p3 wlog | vlog | flog | pluglog   translator / VMF log / fake iPhone / plug-in logs     p3 wstat  status
+  p3 fallback-devshim     if the dual-mode plug-in fails: restart carplayd + carplay_App with devshim
+H
+;;
+esac

@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Builds WCPFULL: the radio's whole 5614 update (your own update file, every flag and folder as it is) plus the
+wireless files of WCPTEST8 and its launch.sh lines, with the version mark 5614-WCPF. See docs/WCPFULL-STEPS.md.
+
+usage: build_full.py <your radio's 5614 update .tar> <WCPTEST8 .tar> [output folder]
+       build_full.py --compare <your radio's 5614 update .tar> <WCPFULL .tar>
+
+Nothing of the radio's is kept here: everything is read from your update file at build time. The package is your
+update file, member for member, header and data blocks copied byte for byte, with only these differences:
+- opt/stdplus.ini: AP_VER 7.4.0.3 -> 7.4.0.4 (same length, so its header stays the same). The updater's menu refuses a
+  package whose AP_VER equals the radio's; after_app_update.sh puts 7.4.0.3 back on the radio.
+- script/after_app_update.sh: package/full_after.sh with WCPTEST8's install steps (header: the stock one, new size).
+- script/after_app_update.stock.sh (new, right after it): the update file's after_app_update.sh, byte for byte
+  (header: the stock one, new name).
+- opt/wcp/... (new, after the last opt/ member): WCPTEST8's opt/wcp members, the same files byte for byte.
+config.txt (all five flags 1; [file] opt, etc, usr, mirrorlink, lib/firmware) and script/before_app_update.sh are
+the update file's. --compare prints the member-by-member comparison.
+"""
+import hashlib, io, os, re, sys, tarfile
+
+BLK = 512
+
+
+def members(path):
+    """The tar's members as raw bytes: [(name, header blocks (with any GNU long-name blocks), data blocks)], and the
+    bytes after the last member (end-of-archive blocks)."""
+    raw = open(path, 'rb').read()
+    out, off, pend = [], 0, b''
+    while True:
+        h = raw[off:off + BLK]
+        if len(h) < BLK or h == b'\0' * BLK:
+            return out, raw[off:], raw
+        size = int(h[124:136].rstrip(b'\0 ') or b'0', 8)
+        n = (size + BLK - 1) // BLK * BLK
+        typ = h[156:157]
+        if typ in (b'L', b'K'):                      # GNU long name/link: belongs to the next header
+            pend += raw[off:off + BLK + n]
+            off += BLK + n
+            continue
+        name = h[:100].split(b'\0')[0]
+        if h[257:262] == b'ustar' and h[345:500].strip(b'\0') and h[263:265] == b'00':
+            name = h[345:500].split(b'\0')[0] + b'/' + name
+        if pend:
+            name = pend[BLK:].split(b'\0')[0]
+        out.append((name.decode(), pend + h, raw[off + BLK:off + BLK + n]))
+        pend = b''
+        off += BLK + n
+
+
+def checksum(h):
+    h = bytearray(h)
+    h[148:156] = b' ' * 8
+    s = sum(h)
+    h[148:156] = b'%06o\0 ' % s
+    return bytes(h)
+
+
+def with_size(h, size):          # the same header, another size
+    h = bytearray(h)
+    h[124:136] = b'%011o\0' % size
+    return checksum(h)
+
+
+def with_name(h, name):          # the same header, another name (fits in the 100-byte field)
+    h = bytearray(h)
+    assert len(name) < 100 and not h[345:500].strip(b'\0')
+    h[0:100] = name.encode().ljust(100, b'\0')
+    return checksum(h)
+
+
+def pad(data):
+    return data + b'\0' * (-len(data) % BLK)
+
+
+def compare(stock, full):
+    s, s_end, _ = members(stock)
+    f, f_end, _ = members(full)
+    sd = {n: (h, d) for n, h, d in s}
+    same = changed = 0
+    lines = []
+    order_ok = [n for n, _, _ in f if n in sd] == [n for n, _, _ in s]
+    for n, h, d in f:
+        if n not in sd:
+            size = int(h[-BLK:][124:136].rstrip(b'\0 ') or b'0', 8)
+            lines.append('added    %-50s %8d bytes  sha256 %s' % (n, size, hashlib.sha256(d[:size]).hexdigest()[:16]))
+            continue
+        sh, sdat = sd[n]
+        if sh == h and sdat == d:
+            same += 1
+            continue
+        changed += 1
+        what = []
+        if sh != h:
+            diff = [i for i in range(len(h)) if i >= len(sh) or h[i] != sh[i]]
+            fields = sorted({('name' if i < 100 else 'mode' if i < 108 else 'uid' if i < 116 else 'gid' if i < 124 else
+                              'size' if i < 136 else 'mtime' if i < 148 else 'checksum' if i < 156 else 'other') for i in diff})
+            what.append('header fields ' + ','.join(fields))
+        if sdat != d:
+            what.append('data %s -> %s' % (hashlib.sha256(sdat).hexdigest()[:16], hashlib.sha256(d).hexdigest()[:16]))
+        lines.append('changed  %-50s %s' % (n, '; '.join(what)))
+    missing = [n for n in sd if n not in {m for m, _, _ in f}]
+    print('stock: %d members, full: %d members' % (len(s), len(f)))
+    print('identical (header and data bytes): %d' % same)
+    print('stock members in the same order: %s; stock members missing: %d %s' % ('yes' if order_ok else 'NO', len(missing), missing))
+    print('end-of-archive bytes identical: %s (%d bytes)' % ('yes' if s_end == f_end else 'NO', len(f_end)))
+    for l in lines:
+        print(l)
+    return order_ok and not missing and s_end == f_end
+
+
+if sys.argv[1:2] == ['--compare']:
+    sys.exit(0 if compare(sys.argv[2], sys.argv[3]) else 1)
+
+fw, p8 = sys.argv[1], sys.argv[2]
+out = sys.argv[3] if len(sys.argv) > 3 else '.'
+here = os.path.dirname(os.path.abspath(__file__))
+NAME = 'std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar'
+
+stock, end, _ = members(fw)
+names = [n for n, _, _ in stock]
+get = {n: (h, d) for n, h, d in stock}
+assert len(names) == len(set(names)), 'duplicate member names'
+
+
+def data(n):
+    h, d = get[n]
+    return d[:int(h[-BLK:][124:136].rstrip(b'\0 ') or b'0', 8)]
+
+
+# the update file must be the whole 5614 update this package is meant for
+cfg = data('config.txt')
+for flag in (b'kernel_update:1', b'bootloader_update:1', b'vip_update:1', b'bt_update:1', b'middleware_update:1'):
+    assert flag in cfg, 'config.txt: expected %s' % flag
+items = re.findall(rb'^\[file\]:\[([^\]]*)\]', cfg, re.M)
+assert items == [b'opt', b'etc', b'usr', b'mirrorlink', b'lib/firmware'], items
+for n in ('u-boot.bin', 'kernelImage', 'vipImage.bin', 'script/before_app_update.sh', 'script/after_app_update.sh',
+          'opt/launch.sh', 'opt/stdplus.ini'):
+    assert n in get, 'missing %s' % n
+assert not any(n.startswith('opt/wcp/') or n == 'opt/wcp/' for n in names), 'the update file already has opt/wcp'
+assert 'script/after_app_update.stock.sh' not in get
+
+# opt/stdplus.ini: AP_VER 7.4.0.3 -> 7.4.0.4 (one character; the line VIPAP_VER=7.4.0.3 stays)
+ini = data('opt/stdplus.ini')
+assert len(re.findall(rb'(?m)^AP_VER=7\.4\.0\.3\r?$', ini)) == 1, 'expected a 5614 update file (AP_VER 7.4.0.3)'
+ini2 = re.sub(rb'(?m)^AP_VER=7\.4\.0\.3(\r?)$', rb'AP_VER=7.4.0.4\1', ini)
+assert len(ini2) == len(ini) and sum(a != b for a, b in zip(ini, ini2)) == 1
+
+# WCPTEST8: its opt/wcp members and its own (manifest-checked) install script
+with tarfile.open(p8) as t:
+    wcp = [m for m in t.getmembers() if m.name.rstrip('/') == 'opt/wcp' or m.name.startswith('opt/wcp/')]
+    blobs = {m.name: t.extractfile(m).read() for m in wcp if m.isfile()}
+    inst = t.extractfile('script/after_app_update.sh').read().decode()
+    man = blobs['opt/wcp/MANIFEST.sha256']
+for line in man.decode().splitlines():   # the manifest matches the files it lists
+    h, f = line.split('  ', 1)
+    assert hashlib.sha256(blobs['opt/wcp/' + f]).hexdigest() == h, f
+assert set(blobs) == {'opt/wcp/' + l.split('  ', 1)[1] for l in man.decode().splitlines()} | {'opt/wcp/MANIFEST.sha256'}
+assert '@MANIFEST' not in inst and 'MAN_SHA=%s\n' % hashlib.sha256(man).hexdigest() in inst
+a = inst.index('F=${R}/opt/launch.sh\n')
+b = inst.index("# Marks the radio's software version")
+steps = inst[a:b].rstrip('\n')
+assert 'VERIFIED=1' in steps and 'stdplus' not in steps and inst[b:].count('\n') < 30
+tmpl = open(os.path.join(here, 'full_after.sh')).read()
+assert tmpl.count('@WCPTEST8_INSTALL_STEPS@') == 1 and tmpl.count('@WCPTEST8_INSTALL_STEPS@\n') == 1
+after = tmpl.replace('@WCPTEST8_INSTALL_STEPS@', '# --- WCPTEST8 install steps (from its after_app_update.sh) ---\n' + steps +
+                     '\n# --- end of the WCPTEST8 steps ---').encode()
+assert after.startswith(b'#!/bin/sh\n') and b'\r' not in after
+
+# new headers: ustar, like the update file's own members; metadata of the WCPTEST8 members (root, 0755)
+def our_header(m):
+    i = tarfile.TarInfo(m.name.rstrip('/') + ('/' if m.isdir() else ''))
+    i.type, i.mode, i.mtime, i.uid, i.gid = m.type, m.mode, m.mtime, m.uid, m.gid
+    i.size = 0 if m.isdir() else m.size
+    return i.tobuf(format=tarfile.USTAR_FORMAT)
+
+last_opt = max(k for k, n in enumerate(names) if n.startswith('opt/'))
+res = []
+for k, (n, h, d) in enumerate(stock):
+    if n == 'opt/stdplus.ini':
+        res.append(h + pad(ini2))
+    elif n == 'script/after_app_update.sh':
+        res.append(h[:-BLK] + with_size(h[-BLK:], len(after)) + pad(after))
+        res.append(h[:-BLK] + with_name(h[-BLK:], 'script/after_app_update.stock.sh') + d)
+    else:
+        res.append(h + d)
+    if k == last_opt:
+        for m in wcp:
+            res.append(our_header(m) + (b'' if m.isdir() else pad(blobs[m.name])))
+pkg = b''.join(res) + end
+dst = os.path.join(out, NAME)
+open(dst + '.tmp', 'wb').write(pkg)
+os.replace(dst + '.tmp', dst)
+with tarfile.open(dst) as t:   # reads back as a tar, with the intended contents
+    assert t.extractfile('script/after_app_update.stock.sh').read() == data('script/after_app_update.sh')
+    assert t.extractfile('script/after_app_update.sh').read() == after
+    assert t.extractfile('opt/stdplus.ini').read() == ini2
+    assert all(t.extractfile(n).read() == v for n, v in blobs.items())
+print('%s  %s' % (hashlib.sha256(pkg).hexdigest(), dst))

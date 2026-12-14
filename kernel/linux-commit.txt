@@ -1,0 +1,3 @@
+bdde708ebfde4a8c1d3829578d3f6481a343533a ENGR00275459 mx6sl: csi/v4l: fix kernel dump when do repeated streamon/streamoff
+https://github.com/boundarydevices/linux-imx6
+imx_3.0.35_4.1.0

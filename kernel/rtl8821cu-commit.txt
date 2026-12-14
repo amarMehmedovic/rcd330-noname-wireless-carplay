@@ -1,0 +1,2 @@
+978fa97543cd0b2cc32e7e8e075f4e92af632554
+https://github.com/axiomware/RTL8821CU_driver_v5.8.1

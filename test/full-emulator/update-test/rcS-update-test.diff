@@ -1,0 +1,13 @@
+--- rcS
++++ rcS
+@@ -277,6 +277,10 @@
+ 
+ 
+ 	sleep 1
++	# --- emulator test (update-test/emu.sh): USB stick, snapshot, watcher ---
++	B=/opt/dbg/busybox  # (emu.sh pathfix: /test/bin first in PATH, cp find xargs awk free = busybox)
++	. /test/pre.sh
++	/test/watch.sh 2400 &
+ 	echo run sysupdate app
+ 	./sysupdate &
+ else 

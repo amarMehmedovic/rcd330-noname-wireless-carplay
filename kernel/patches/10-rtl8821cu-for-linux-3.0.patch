@@ -1,0 +1,29 @@
+diff --git a/hal/rtl8821c/rtl8821c_mac.c b/hal/rtl8821c/rtl8821c_mac.c
+index f21fe10..2de4da8 100644
+--- a/hal/rtl8821c/rtl8821c_mac.c
++++ b/hal/rtl8821c/rtl8821c_mac.c
+@@ -19,7 +19,7 @@
+ #include "../hal_halmac.h"	/* Register Definition and etc. */
+ 
+ #ifdef CONFIG_XMIT_ACK
+-inline u8 rtl8821c_set_mgnt_xmit_ack(_adapter *adapter)
++u8 rtl8821c_set_mgnt_xmit_ack(_adapter *adapter)
+ {
+ 	int err;
+ 
+diff --git a/os_dep/linux/ioctl_cfg80211.c b/os_dep/linux/ioctl_cfg80211.c
+index 7f3c735..aa940ed 100755
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -3327,9 +3327,11 @@ static int rtw_cfg80211_set_auth_type(struct security_priv *psecuritypriv,
+ 
+ 
+ 		break;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0)
+ 	case NL80211_AUTHTYPE_SAE:
+ 		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
+ 		break;
++#endif
+ 	default:
+ 		psecuritypriv->dot11AuthAlgrthm = dot11AuthAlgrthm_Open;
+ 		/* return -ENOTSUPP; */

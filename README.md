@@ -1,0 +1,351 @@
+# Wireless CarPlay for the VW RCD 330 "Noname" 187B (work in progress)
+
+This project adds wireless Apple CarPlay to the **VW RCD 330 "Noname" (Visteon-style) 187B** car radio, using a
+small **RTL8821CU** USB Wi-Fi + Bluetooth dongle. It was built for part number **6RD035187B, software 5614**
+(Linux 3.0.35, CarPlay 210.81). It is inspired by
+[mofman's wireless CarPlay mod for the Desay 187B](https://github.com/mofman/vw-rcd330-desay-b-version-air).
+**Cable CarPlay keeps working**: the wireless side only runs when no iPhone is connected by cable, and it steps
+aside when one is plugged in.
+
+> **Status: not yet run in a car.**
+> - **Proven with a real iPhone:** the wireless pairing and encryption code (tested from a laptop, not the radio).
+> - **Emulator only:** everything else, run against the radio's own, unmodified software in an emulator.
+> - **Nothing has run on a real radio yet**, with or without the dongle.
+>
+> Rough odds that it ends up fully working: **30–50 %** (a judgment, not a measurement).
+
+**Contents:**
+[How it works](#how-it-works) ·
+[What works so far](#what-works-so-far) ·
+[What you need](#what-you-need) ·
+[The packages](#the-packages) ·
+[Features](#features) ·
+[Safety design](#safety-design) ·
+[Trying it](#trying-it-at-your-own-risk) ·
+[Building](#building) ·
+[Emulator](#emulator) ·
+[Documentation](#documentation) ·
+[Repository](#everything-in-the-repository) ·
+[Credits](#credits-and-licences) ·
+[Disclaimer](#disclaimer)
+
+## How it works
+
+The Desay mod only switches on wireless code that Desay's CarPlay software (AirPlay 280.33) already has. The
+Noname's CarPlay software (210.81) has none of it: no wireless pairing and no encryption for Wi-Fi. So this
+project adds a **translator**:
+
+```
+iPhone ──Bluetooth + Wi-Fi──► RTL8821CU dongle ──► wcpd (pairing, encryption, translator)
+                                                        │  looks like a cable session
+                                                        ▼
+                                        radio's own carplayd + CarPlay screen
+```
+
+1. **Bluetooth:** `wcpd` pairs with the iPhone and tells it the Wi-Fi name and password (iAP2 over Bluetooth),
+   the way every wireless CarPlay head unit does.
+2. **Wi-Fi:** the dongle runs an access point (hostapd + DHCP), and the iPhone joins it.
+3. **Pairing and encryption:** the iPhone expects wireless-era AirPlay pairing (pair-setup, pair-verify, an
+   encrypted channel). `wcpd` does that part itself, because the radio's 210.81 software can't.
+4. **Translation:** `wcpd --translate` feeds the radio's own CarPlay program (`carplayd`) a session that looks
+   like a cable connection. Video and controls pass through, re-encrypted the way the radio expects.
+5. **Screen:** `wcp-vmf` sends the radio's screen software the same messages it gets for a cable phone. You see
+   the usual "New device detected… Connect" page, then CarPlay. Known phones connect straight away.
+6. **Plug-in wrapper:** `wcpdev.so` sits in front of the radio's CarPlay device plug-in. It passes every call
+   through unchanged and only adds a "network ready" signal while a wireless session runs with no cable iPhone.
+
+Sound is the biggest open question. The radio's CarPlay software takes plain PCM only; over Wi-Fi the iPhone
+probably sends AAC or Opus, so the translator can decode them (see [Features](#features)).
+
+## What works so far
+
+| Part | State |
+|---|---|
+| Kernel modules for the radio's 3.0 kernel (cfg80211, Bluetooth, btusb, RTL8821CU) | Load in the emulator; symbol checksums match the radio's kernel |
+| Wi-Fi access point (hostapd, WPA2) + DHCP | A simulated phone joins and gets an address |
+| Bluetooth pairing, iAP2, Wi-Fi handover (`wcpd`) | A simulated iPhone pairs |
+| Wireless AirPlay pairing (pair-setup / pair-verify, encrypted channel) | **A real iPhone paired** (tested from a laptop, not the radio) |
+| Translator + plug-in wrapper + screen messages, with a fake iPhone | Emulator: CarPlay page opens, video frames reach the radio's screen code, the phone is remembered, a cable takes over |
+| Update packages | Emulator: **installed and removed by the radio's own updater**; after removal the radio's files are byte-identical to stock |
+| Phones button | Emulator: drawn, touched and removed safely; real `wcpd` answered it |
+| Sound | Decoders built and tested off-radio; what the iPhone sends over Wi-Fi to this radio is unknown |
+
+Not yet seen anywhere: the real dongle, a real iPhone talking to the radio, the radio's Apple authentication chip,
+the radio's video decoder, and the restart at the end of a real update.
+
+## What you need
+
+- **The radio:** VW RCD 330 "Noname" 187B, part **6RD035187B**, software **5614** (shown in System information).
+  Other parts or software versions are untested. Some parts check that the radio's files are exactly the ones
+  they were built for (the CarPlay plug-in, the screen program) and stay off otherwise, but do not try the
+  packages on anything else.
+- **Your own radio update file** for that software (`std_plus_pss-6.5inch_5614_…tar`). Nothing from it is in
+  this repository, and the packages are built from it on your machine.
+- **An RTL8821CU USB dongle** with Wi-Fi and Bluetooth, for example the ALFA AWUS036EACS or a similar
+  RTL8821CU stick (USB ID `0bda:c820`; many first show up as a virtual CD, `0bda:1a2b`, which `wcp-eject` handles).
+- An **SD card** (to switch the test on and to collect the logs) and a **FAT32 USB stick** (for the package).
+- A computer with Docker to build (Linux or a Mac; see [docs/SETUP-MAC.md](docs/SETUP-MAC.md)).
+- For emergencies: a 3.3 V USB-serial adapter for the radio's UART console.
+
+## The packages
+
+None of these are published. You build them yourself from your own update file (see [Building](#building)); they
+land in the git-ignored [`flash/`](flash/README.md) folder (WCPFULL only if you built it with
+`package/build_full.py`). Put **exactly one** on the USB stick.
+
+| Package | What it does |
+|---|---|
+| **WCPTEST8** | The wireless test package. Adds `/opt/wcp` and two background lines to the start script. Does nothing unless an SD card holds `wcp-test`. System information then shows **5614-WCP8**. Steps: [docs/WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md) |
+| **WCPFULL** | The whole stock 5614 update plus WCPTEST8's wireless files (version mark 5614-WCPF). Resets things a stock reinstall resets (for example paired phones). Emulator only; not the recommended first step. [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
+| **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Only after a WCPTEST8 card test went well. [docs/WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) |
+| **WCPREMOVE** | Undo: removes everything WCPTEST8, WCPFULL's wireless part and WCPPHONES added; the version goes back to 5614 |
+| **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless package stays) |
+
+## Features
+
+- **Wireless CarPlay translator** with cable priority: a cable iPhone always wins, and the wireless side stays out
+  of the way.
+- **Phone name on the App-Connect tile:** the radio's App-Connect tile and "Connecting" page show the iPhone's
+  name, as for a cable phone.
+- **Phones button** (separate add-on): a list of up to 5 known phones on the App-Connect screen, to switch phones,
+  forget one or add a new one.
+- **Audio presets** on the SD card (`wcp-audio.txt`): `pcm` (default), `pcm-typed`, or `opus` (decodes AAC-LC
+  media and Opus voice to PCM for the radio, and encodes the microphone to Opus).
+- **Standby grace time:** when the car goes to standby, the session ends cleanly; Wi-Fi and Bluetooth stay up for
+  a while (120 s by default, set with `wcp-standby.txt`) so a quick restart reconnects.
+- **SSH for testing only:** Dropbear runs only during an SD-card test, only on the dongle's own Wi-Fi, and only
+  with a key from the card (no passwords). See [SECURITY.md](SECURITY.md).
+- **AirPlay profiles** on the SD card (`wcp-airplay.txt`), to try what the iPhone accepts.
+- Logs, including a timing log of the video stream, are written to the SD card.
+
+## Safety design
+
+- The update packages change **no kernel, bootloader, VIP or Bluetooth firmware** (WCPFULL is the exception: it is
+  the whole stock update). They only add their own folder and lines to the radio's start-up script, and keep a copy
+  of the original.
+- Every file is checked against a checksum list before the start-up script is touched.
+- **Without an SD card holding a file named `wcp-test`, nothing of ours runs.** One small script checks for the
+  card for 5 minutes, then exits.
+- The test runs once per trigger: the script renames `wcp-test` before doing anything, and all logs go to the card.
+- The Wi-Fi password is random for each test (or your own, from the card).
+- `WCPREMOVE` puts the start-up script, the version file and the folders back exactly as they were.
+- Last-resort recovery is the radio's UART console (a 3.3 V USB-serial adapter).
+- No VW, Visteon or Apple files are in this repository. The packages are built from your own update file.
+
+## Trying it (at your own risk)
+
+Read the [Disclaimer](#disclaimer) first.
+
+1. Build the packages from your own 5614 update file (see [Building](#building)).
+2. Copy **only** `…WCPTEST8.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. In the
+   car, hold **Setup for 5–6 s** → Software update/versions → Update software → select the release → confirm.
+3. Follow [docs/WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md): the SD card trigger, the dongle, and what to bring back.
+4. System information then shows software **5614-WCP8**. `…WCPREMOVE.tar` undoes everything.
+
+If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.md)); every real-radio log helps.
+
+## Building
+
+Everything is built from source in a Docker container (Ubuntu 24.04), as described in
+[docs/SETUP-MAC.md](docs/SETUP-MAC.md) and [docs/BUILDING.md](docs/BUILDING.md):
+
+```sh
+docker build -t rcd330-build .
+docker volume create rcd330-build
+docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
+    bash -c 'scripts/fetch-deps.sh && FW=/fw/<your 5614 update>.tar scripts/build-all.sh'
+```
+
+`fetch-deps.sh` downloads the Linux 3.0 tree (i.MX6), the RTL8821CU driver, the iAP2 library and the other
+sources (versions pinned). `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in and `wcp-vmf`,
+then the packages into `flash/`.
+
+The build reads the radio's kernel from your update file (to match symbol checksums), links the plug-in and
+`wcp-vmf` against the radio's own libraries (never shipped), and takes the version file for the package. Nothing
+from it goes into this repository.
+
+## Emulator
+
+**The emulator is dmaniaa's work, not this project's.** [dmaniaa/rcd330-fw](https://github.com/dmaniaa/rcd330-fw)
+and its QEMU fork [dmaniaa/qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330) emulate the RCD 330's main chip
+(i.MX6) and its VIP microcontroller (RH850) well enough to boot the radio's own, unmodified software, screen and
+all. Without it none of the testing here would have been possible.
+
+What this project added on top:
+- two QEMU fixes, as patches in [`scripts/patches/`](scripts/patches/README.md) and in the fork
+  [amarMehmedovic/qemu-rcd330](https://github.com/amarMehmedovic/qemu-rcd330/tree/wireless-carplay-fixes) (branch
+  `wireless-carplay-fixes`; offered upstream, under review): USB devices at high speed, and typed or pasted
+  console lines no longer losing characters;
+- a native macOS build with USB passthrough (a real USB device can be handed to the emulated radio);
+- small tools to take screenshots, tap the screen and press the radio's buttons, plus the CarPlay and update test
+  kits in `test/full-emulator/`.
+
+```sh
+scripts/build-native-emulator.sh          # ~2.5 min; work folder ~/rcd330-native-emu (outside the repo)
+scripts/run-native-emulator.sh            # screen on VNC 127.0.0.1:5900, console in the terminal
+scripts/run-native-emulator.sh --usb-host VID:PID   # pass a real USB device (e.g. the dongle) to the radio
+```
+
+See [docs/NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) and [docs/DEVELOPING.md](docs/DEVELOPING.md) (testing).
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [DEVELOPING.md](docs/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules, conventions, next steps |
+| [FINDINGS.md](docs/FINDINGS.md) | What the radio's software contains and why the translator is needed |
+| [translator-design.md](docs/translator-design.md) | How the translator works, step by step; its logs |
+| [dual-mode-plugin.md](docs/dual-mode-plugin.md) | The plug-in wrapper, and how cable CarPlay stays untouched |
+| [phase3-airplay-server.md](docs/phase3-airplay-server.md) | How the radio's AirPlay server and screen software behave (emulator runs) |
+| [phase3-device-plugin.md](docs/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
+| [audio-format-research.md](docs/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
+| [phones-button-research.md](docs/phones-button-research.md) | The Phones button: research, design and test results |
+| [airplay-pair-test.md](docs/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
+| [WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md) | Step by step for the car test, the risks, and how to read the logs |
+| [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) | The full-update package: what it does and its risks |
+| [WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) | Installing and removing the Phones button |
+| [BUILDING.md](docs/BUILDING.md) | Manual build steps and the toolchain |
+| [SETUP-MAC.md](docs/SETUP-MAC.md) | Setting up a Mac (Docker, build volume, Docker-based emulator) |
+| [NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) | The native Mac emulator, USB passthrough, testing with it |
+| [flash/README.md](flash/README.md) | The ready-to-flash files and putting one on a USB stick |
+| [kernel/tools/README.md](kernel/tools/README.md) | Recovering the radio kernel's symbol checksums |
+| [test/full-emulator/README.md](test/full-emulator/README.md), [update-test/README.md](test/full-emulator/update-test/README.md) | The emulator test kits |
+| [THIRD-PARTY.md](THIRD-PARTY.md) | Third-party code and licences |
+| [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) | Reporting results, contributing, security |
+
+## Everything in the repository
+
+### Top level
+
+| Path | What it is |
+|---|---|
+| `README.md` | This file |
+| `Dockerfile` | The build environment (Ubuntu 24.04 with the cross compilers) |
+| `LICENSE`, `THIRD-PARTY.md` | GPL-3.0; third-party code and licences |
+| `CONTRIBUTING.md`, `SECURITY.md`, `.github/` | How to report and contribute; issue template |
+| `.gitignore` | Keeps build output, packages, kernel modules and `flash/` contents out of git |
+
+### `wcpd/`: the main program (Rust, runs on the radio)
+
+| File | What it does |
+|---|---|
+| `main.rs` | Start-up, command-line modes (pairing, listen test, `--translate`, `--power-watch`) |
+| `hci.rs` | Brings up the Bluetooth adapter without the BlueZ tools |
+| `bt.rs`, `ssp_agent.rs`, `phones.rs` | Bluetooth pairing (auto-accept), remembered phones, the last phone |
+| `session.rs`, `proto.rs` | iAP2 over Bluetooth: framing, retransmission, the wireless CarPlay messages (Wi-Fi details) |
+| `mfi.rs` | Reads the radio's Apple authentication chip (`/dev/i2c-2`) |
+| `control.rs`, `ui.rs` | Control socket and multi-phone handling (`ui.sock` for the Phones button), carried over from mofman's wcp |
+| `airplay.rs`, `probe.rs` | The listen test: AirPlay stand-in, mDNS (`_airplay._tcp`), request log; the advertised profiles |
+| `hap.rs` | Wireless pairing: pair-setup (SRP-6a), pair-verify, the encrypted channel |
+| `translate/mod.rs` | The translator: one wireless session in, one wired-style session out |
+| `translate/radio.rs`, `rtsp.rs` | The connection to the radio's own AirPlay server (TCP 5000) |
+| `translate/info.rs`, `plist.rs` | The `/info` answer the iPhone gets; binary property lists |
+| `translate/keys.rs` | Every key and cipher, on both sides |
+| `translate/media.rs` | Relays timing, screen (re-keyed) and audio |
+| `translate/audio.rs`, `audio_session.rs`, `codec.rs`, `transcode.rs` | Audio presets, stream ownership, decoders and the microphone encoder |
+| `translate/events.rs` | The event channel (Siri, mode changes) between iPhone and radio |
+| `translate/vmf.rs` | Drives `wcp-vmf`: tells the radio's screen software about the phone and its name, and yields to a cable |
+| `translate/stats.rs` | The timing log (`stat` lines every 2 s) |
+| `power.rs` | Standby watcher (`--power-watch`): follows the radio's power mode for the standby grace time |
+| `codec/wcp_codec.c`, `build.rs` | C glue for the optional audio decoders |
+
+### Other programs that run on the radio
+
+| Path | What it is |
+|---|---|
+| `plugin/wcpdev.c` | The plug-in wrapper (`wcpdev.so`) in front of the radio's CarPlay device plug-in |
+| `plugin/wcpbind.c` | Puts the wrapper in place at start-up (bind mount, with a timeout) and takes it away |
+| `plugin/wcp-radio-hook.sh` | Hook script the translator can call at session start and end |
+| `plugin/build.sh`, `plugin/test/` | Build, and a host test with a stand-in for the stock plug-in |
+| `radio/vmf/wcp-vmf.c`, `build.sh` | Speaks the radio's internal message bus (VMF) for the translator |
+| `wcpui/` | The Phones button add-on (`libwcpui.so`, `libwcpui-hmi.so`, `check.sh`), its build and host test |
+| `tools/rtk-btfw/` | Loads the Realtek Bluetooth firmware into the dongle (from mofman's wcp) |
+| `tools/wcp-eject/` | CD-mode eject for dongles that start as a virtual CD (from mofman's wcp) |
+| `userland/dropbear-*` | Build options and a small patch for Dropbear (SSH for test rounds; key login only, test window only) |
+
+### `package/`: the update packages
+
+| File | What it is |
+|---|---|
+| `build.py` | Builds WCPTEST8, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE from your own update file (only the version file is taken from it) |
+| `build_full.py`, `full_after.sh` | Builds WCPFULL (the whole stock update plus the wireless files) and its after-script wrapper |
+| `after_install.sh`, `after_remove.sh` | Run by the radio's updater: add or remove our start-up lines, set or reset the version mark |
+| `phones_install.sh`, `phones_remove.sh` | The same for the Phones button add-on |
+| `boot.sh` | Second start of a test: puts the plug-in wrapper in place (10 s limit) |
+| `run.sh` | Looks for the SD card trigger; loads drivers, starts Wi-Fi, Bluetooth, SSH and the translator; writes logs to the card |
+| `rehearse.sh` | Runs the install and remove scripts on a fake radio folder and checks every file |
+
+### `kernel/`: drivers for the radio's kernel
+
+| Path | What it is |
+|---|---|
+| `config-radio-5614`, `config-modules` | The radio's own kernel configuration, plus what we add as modules |
+| `linux-commit.txt`, `rtl8821cu-commit.txt` | Exact source versions used |
+| `patches/` | Kernel and driver patches, GPL-2.0 ([README](kernel/patches/README.md)) |
+| `tools/` | Scripts that unpack the radio's kernel, recover its symbol checksums and check our modules match ([README](kernel/tools/README.md)) |
+
+### `userland/`
+
+Build configurations for hostapd (Wi-Fi access point), busybox (for the radio and the emulator tests),
+wpa_supplicant (the pretend phone in tests) and Dropbear. All static, built with musl.
+
+### `scripts/`
+
+| File | What it does |
+|---|---|
+| `fetch-deps.sh`, `build-all.sh` | Download sources; build everything (`FW=` your update file) |
+| `build-emulator.sh`, `run-emulator.sh` | The older Docker-based emulator |
+| `build-native-emulator.sh`, `run-native-emulator.sh` | The native Mac emulator with USB passthrough |
+| `patches/qemu-*.patch` | Our QEMU fixes (USB port speed, console typing) ([README](scripts/patches/README.md)) |
+| `native-console/` | Start the native emulator in the background and type into its console |
+| `emulator-screenshot.py`, `emulator-tap.py`, `emulator-key.py` | Screenshot, touch, and hard keys (e.g. hold Setup) for the emulated radio |
+
+### `test/`
+
+| Path | What it is |
+|---|---|
+| `sim/` | Pretend iPhones (Python and `fake-iphone-rs` in Rust), a pretend radio, a pretend Bluetooth controller, synthetic audio clips, and the end-to-end tests |
+| `airplay-pair-test/` | Small program that lets a real iPhone pair over Wi-Fi from a laptop |
+| `emulator/` | Boot scripts for the bare radio kernel (module loading, Bluetooth pairing) |
+| `full-emulator/phase3/` | The CarPlay test kit inside the radio's software: stand-in client and plug-ins, the `p3` commands |
+| `full-emulator/update-test/` | Runs our packages through the radio's own updater (emulator-only patches stay in the test) |
+| `full-emulator/hmi-screen/`, `phones-poc/` | Screen layer helpers, the screen boot test, the Phones button proofs of concept |
+| `full-emulator/` (other files) | Shared helpers: native install, safe unpacking, a glibc shim, diagnostics |
+
+### Other folders
+
+| Path | What it is |
+|---|---|
+| `docs/` | See [Documentation](#documentation) |
+| `flash/` | Ready-to-flash packages (git-ignored except its [README](flash/README.md)) |
+| `re/` | Small generic ARM disassembly helpers |
+| `build/`, `carplayd/` | Build output and reverse-engineering notes; the fetched lvalen91/carplayd sources (both git-ignored, never published) |
+
+## Credits and licences
+
+- **mofman** — [vw-rcd330-desay-b-version-air](https://github.com/mofman/vw-rcd330-desay-b-version-air) (GPL-3.0):
+  the wireless CarPlay mod for the Desay 187B that inspired this project. `wcpd`'s Bluetooth, iAP2 and Wi-Fi
+  handover core and the `rtk-btfw` / `wcp-eject` tools are ported from its `wcp`. This repository is GPL-3.0 too.
+- **dmaniaa** — the emulator [rcd330-fw](https://github.com/dmaniaa/rcd330-fw) (MIT) and the QEMU fork
+  [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330) (QEMU, GPL-2.0). This project's two QEMU fixes are in
+  [amarMehmedovic/qemu-rcd330](https://github.com/amarMehmedovic/qemu-rcd330/tree/wireless-carplay-fixes) and offered
+  upstream (pull request under review).
+- **lvalen91** — [carplayd](https://github.com/lvalen91/carplayd) (public domain): the iAP2 library and Bluetooth
+  modules `wcpd` builds on, fetched by `scripts/fetch-deps.sh`, and a protocol reference throughout.
+- **Dropbear SSH** (MIT), **FFmpeg** `aac_fixed` (LGPL-2.1-or-later), **libopus** (BSD-3-Clause), **FreeType**
+  (headers only; FTL or GPL-2.0), **Linux**, the **RTL8821CU driver** and **busybox** (GPL-2.0), **hostapd**
+  (BSD-3-Clause), **musl** (MIT), and the RustCrypto crates (MIT/Apache-2.0).
+- Full list with what is used where: [THIRD-PARTY.md](THIRD-PARTY.md).
+- No VW, Visteon or Apple files are included. You need your own update file to build the packages.
+
+## Disclaimer
+
+- This is an independent hobby project. It is **not affiliated with, authorised, sponsored or endorsed by
+  Volkswagen, Visteon or Apple**. Volkswagen, Apple, CarPlay, iPhone and other names are trademarks of their
+  respective owners and are used here only to describe what the project works with.
+- **Flashing modified software can make your radio unusable.** Everything here is provided as is, without any
+  warranty (see [LICENSE](LICENSE)). You use it entirely **at your own risk**, including any effect on your car,
+  its warranty, or its safety while driving.
+- Nothing here has run in a car yet. If an update goes wrong, recovery may need opening the radio and using its
+  **UART console** with a 3.3 V USB-serial adapter.
+- Do not interact with the radio or your phone in ways that distract you while driving.

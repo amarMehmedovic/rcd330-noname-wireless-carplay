@@ -1,0 +1,33 @@
+--- a/src/svr-authpubkey.c
++++ b/src/svr-authpubkey.c
+@@ -539,6 +539,9 @@
+ static int checkpubkeyperms() {
+ 	char *path = authorized_keys_filepath(), *sep = NULL;
+ 	int ret = DROPBEAR_FAILURE;
++	/* rcd330-wcp: with -D <absolute dir>, the walk ends at that directory (after checking it and the file), as
++	 * it does at the home directory. The radio's /pss2 and /tmp are not ours to chmod. */
++	char *keydir = svr_opts.authorized_keys_dir[0] == '/' ? m_strdup(svr_opts.authorized_keys_dir) : NULL;
+ 
+ 	TRACE(("enter checkpubkeyperms"))
+ 
+@@ -552,6 +555,12 @@
+ 		}
+ 		if (checkfileperm(path) != DROPBEAR_SUCCESS) {
+ 			TRACE(("checkpubkeyperms: bad perm on %s", path))
++			break;
++		}
++
++		if (keydir && strcmp(path, keydir) == 0) {
++			/* rcd330-wcp: the -D directory */
++			ret = DROPBEAR_SUCCESS;
+ 			break;
+ 		}
+ 
+@@ -574,6 +583,7 @@
+ 	}
+ 
+ 	m_free(path);
++	m_free(keydir);
+ 
+ 	TRACE(("leave checkpubkeyperms"))
+ 	return ret;
