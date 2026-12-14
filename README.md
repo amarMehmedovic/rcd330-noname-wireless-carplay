@@ -75,10 +75,11 @@ the radio's video decoder, and the restart at the end of a real update.
 
 ## What you need
 
-- **The radio:** VW RCD 330 "Noname" 187B, part **6RD035187B**, software **5614** (shown in System information).
-  Other parts or software versions are untested. Some parts check that the radio's files are exactly the ones
-  they were built for (the CarPlay plug-in, the screen program) and stay off otherwise, but do not try the
-  packages on anything else.
+- **The radio:** VW RCD 330 "Noname" 187B whose System information shows **Software 5614**, **Part number
+  6RD035187B** and **Bluetooth C210**. **Only these radios.** The install package is a whole 5614 update: on
+  another software version it would rewrite (downgrade, on newer radios) the radio's chips and could brick it, and
+  it cannot refuse such a radio by itself (see [The packages](#the-packages)). 6RD035187B is also the part number
+  of the Desay version, which this project is not for.
 - **Your own radio update file** for that software (`std_plus_pss-6.5inch_5614_…tar`). Nothing from it is in
   this repository, and the packages are built from it on your machine.
 - **An RTL8821CU USB dongle** with Wi-Fi and Bluetooth, for example the ALFA AWUS036EACS or a similar
@@ -90,16 +91,31 @@ the radio's video decoder, and the restart at the end of a real update.
 ## The packages
 
 None of these are published. You build them yourself from your own update file (see [Building](#building)); they
-land in the git-ignored [`flash/`](flash/README.md) folder (WCPFULL only if you built it with
-`package/build_full.py`). Put **exactly one** on the USB stick.
+land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** on the USB stick.
 
 | Package | What it does |
 |---|---|
-| **WCPTEST8** | The wireless test package. Adds `/opt/wcp` and two background lines to the start script. Does nothing unless an SD card holds `wcp-test`. System information then shows **5614-WCP8**. Steps: [docs/WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md) |
-| **WCPFULL** | The whole stock 5614 update plus WCPTEST8's wireless files (version mark 5614-WCPF). Resets things a stock reinstall resets (for example paired phones). Emulator only; not the recommended first step. [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
-| **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Only after a WCPTEST8 card test went well. [docs/WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) |
-| **WCPREMOVE** | Undo: removes everything WCPTEST8, WCPFULL's wireless part and WCPPHONES added; the version goes back to 5614 |
-| **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless package stays) |
+| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-WCPF**. Steps, card test and risks: [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
+| **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) |
+| **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button; the version mark goes back to 5614. The radio keeps the stock 5614 software |
+| **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
+
+**WCPFULL: read this before flashing.**
+- **Only for radios already showing Software 5614, Part number 6RD035187B and Bluetooth C210** in System
+  information (or hold Setup 5–6 s → Software update/versions). Check before flashing.
+- **The package cannot enforce this.** The radio's updater only checks brand and platform (VW PQ) and that the
+  version is *different* from the radio's (older and newer both pass). It checks no part number, hardware version
+  or region, and it ignores whether the update's scripts fail.
+- **On any other software version it rewrites the chips** (VIP bootloader and program, bootloader, kernel,
+  Bluetooth) with the 5614 ones, a **downgrade** on newer radios, onto hardware they were never tried on. That
+  could brick the radio, possibly beyond what the UART console can fix.
+- **Desay radios:** 6RD035187B is also the Desay version's part number. Desays use `.bin` updates and should ignore
+  this file; this project is for the Noname only.
+- **On a 5614 radio** the chip parts are skipped because their versions are equal (seen in the emulator for kernel,
+  bootloader and Bluetooth; for the VIP inferred from the updater's code, since the real radio's VIP versions were
+  never read).
+- Like any full reinstall it **wipes paired phones** and the phonebook, and it rewrites the boot logo partition.
+- **Keep the power on** (engine running or a charger) until the radio has restarted by itself.
 
 ## Features
 
@@ -120,15 +136,19 @@ land in the git-ignored [`flash/`](flash/README.md) folder (WCPFULL only if you 
 
 ## Safety design
 
-- The update packages change **no kernel, bootloader, VIP or Bluetooth firmware** (WCPFULL is the exception: it is
-  the whole stock update). They only add their own folder and lines to the radio's start-up script, and keep a copy
-  of the original.
+- WCPFULL is your own stock 5614 update, every original file byte for byte, with the radio's own scripts unchanged
+  and run first; our steps run only after the radio's after-script ended with status 0. Our part adds one folder
+  and two lines to the radio's start-up script, and keeps a copy of the original. The removers and the Phones
+  add-on change no kernel, bootloader, VIP or Bluetooth firmware.
+- The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update, and warns if it is not the
+  tested one.
 - Every file is checked against a checksum list before the start-up script is touched.
 - **Without an SD card holding a file named `wcp-test`, nothing of ours runs.** One small script checks for the
   card for 5 minutes, then exits.
 - The test runs once per trigger: the script renames `wcp-test` before doing anything, and all logs go to the card.
 - The Wi-Fi password is random for each test (or your own, from the card).
-- `WCPREMOVE` puts the start-up script, the version file and the folders back exactly as they were.
+- `WCPREMOVE` puts the start-up script back to the stock 5614 one byte for byte, the version mark back to 5614, and
+  deletes our folders.
 - Last-resort recovery is the radio's UART console (a 3.3 V USB-serial adapter).
 - No VW, Visteon or Apple files are in this repository. The packages are built from your own update file.
 
@@ -136,11 +156,14 @@ land in the git-ignored [`flash/`](flash/README.md) folder (WCPFULL only if you 
 
 Read the [Disclaimer](#disclaimer) first.
 
-1. Build the packages from your own 5614 update file (see [Building](#building)).
-2. Copy **only** `…WCPTEST8.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. In the
-   car, hold **Setup for 5–6 s** → Software update/versions → Update software → select the release → confirm.
-3. Follow [docs/WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md): the SD card trigger, the dongle, and what to bring back.
-4. System information then shows software **5614-WCP8**. `…WCPREMOVE.tar` undoes everything.
+1. Check System information: **Software 5614, Part number 6RD035187B, Bluetooth C210**. Anything else: stop.
+2. Build the packages from your own 5614 update file (see [Building](#building)).
+3. Copy **only** `…WCPFULL.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. Engine
+   running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
+   select the release → confirm. Wait until the radio has restarted by itself.
+4. System information then shows software **5614-WCPF**. Pair your phone again (the update wiped the list).
+5. Follow [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md): the SD card trigger, the dongle, and what to bring back.
+   `…WCPREMOVE.tar` takes our parts off again.
 
 If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.md)); every real-radio log helps.
 
@@ -158,7 +181,8 @@ docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:
 
 `fetch-deps.sh` downloads the Linux 3.0 tree (i.MX6), the RTL8821CU driver, the iAP2 library and the other
 sources (versions pinned). `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in and `wcp-vmf`,
-then the packages into `flash/`.
+then the packages into `flash/`. The install package WCPFULL is made by `package/build_full.py` from your update
+file; it refuses anything but a whole 5614 6.5" VW PQ ROW update.
 
 The build reads the radio's kernel from your update file (to match symbol checksums), links the plug-in and
 `wcp-vmf` against the radio's own libraries (never shipped), and takes the version file for the package. Nothing
@@ -201,8 +225,7 @@ See [docs/NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) and [docs/DEVELOPING.md](
 | [audio-format-research.md](docs/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
 | [phones-button-research.md](docs/phones-button-research.md) | The Phones button: research, design and test results |
 | [airplay-pair-test.md](docs/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
-| [WCPTEST8-STEPS.md](docs/WCPTEST8-STEPS.md) | Step by step for the car test, the risks, and how to read the logs |
-| [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) | The full-update package: what it does and its risks |
+| [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
 | [WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) | Installing and removing the Phones button |
 | [BUILDING.md](docs/BUILDING.md) | Manual build steps and the toolchain |
 | [SETUP-MAC.md](docs/SETUP-MAC.md) | Setting up a Mac (Docker, build volume, Docker-based emulator) |
@@ -267,8 +290,8 @@ See [docs/NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) and [docs/DEVELOPING.md](
 
 | File | What it is |
 |---|---|
-| `build.py` | Builds WCPTEST8, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE from your own update file (only the version file is taken from it) |
-| `build_full.py`, `full_after.sh` | Builds WCPFULL (the whole stock update plus the wireless files) and its after-script wrapper |
+| `build.py` | Builds WCPREMOVE, WCPPHONES and WCPPHONESREMOVE, and WCPTEST8 (only a build step for WCPFULL), from your own update file (only the version file is taken from it) |
+| `build_full.py`, `full_after.sh` | Builds WCPFULL, the install package (the whole stock update plus the wireless files; input check first), and its after-script wrapper |
 | `after_install.sh`, `after_remove.sh` | Run by the radio's updater: add or remove our start-up lines, set or reset the version mark |
 | `phones_install.sh`, `phones_remove.sh` | The same for the Phones button add-on |
 | `boot.sh` | Second start of a test: puts the plug-in wrapper in place (10 s limit) |

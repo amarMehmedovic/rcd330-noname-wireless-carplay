@@ -1,14 +1,15 @@
 # WCPPHONES: the "Phones" button on the App-Connect screen
 
 **Nothing in this package has run on the real radio yet.** It was built and tested in the emulator only.
-It is an add-on to the wireless package: **flash it only after WCPTEST8 has been installed and has done one
-card test on your car without trouble** (see "Before flashing").
+It is an add-on to the wireless install: **flash it only after WCPFULL has been installed and has done one
+card test on your car without trouble** (see "Before flashing"). Flashing WCPFULL again later turns the button off
+(the full update resets the start script); flash WCPPHONES again to get it back.
 
 Packages (built from your own update file; do not share them):
 
 - `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONES.tar`: installs the button
 - `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONESREMOVE.tar`: removes only the button
-- `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar` (the new one): removes the button **and** the wireless package
+- `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar`: removes the button **and** the wireless part
 
 ## What you get
 
@@ -16,7 +17,7 @@ Packages (built from your own update file; do not share them):
   in use to the right of it.
 - Tap Phones: a list of up to 5 known phones and "+ Add phone". Tap a phone to switch to it, ✕ then
   "Forget this phone?" to remove it, anywhere else to close.
-- **The button only shows while our wireless program (`wcpd`) is running.** With WCPTEST8 that is only during
+- **The button only shows while our wireless program (`wcpd`) is running.** With WCPFULL that is only during
   a card test, and `wcpd` needs the dongle plugged in. On a normal start without the card you will see the stock screen, and that is correct.
 
 ## What it changes
@@ -27,21 +28,21 @@ Packages (built from your own update file; do not share them):
   checks hold; otherwise it starts them exactly as stock.
 - Adds one background line at the end of the start script (a check script that counts bad starts).
 - Keeps a copy of the start script as it was.
-- **The version in System information does not change** (it stays `5614-WCP8`, or `5614` without the wireless
-  package). The way to see that the button is installed is the button itself.
+- **The version in System information does not change** (it stays `5614-WCPF`, or `5614` without the wireless
+  part). The way to see that the button is installed is the button itself.
 - Nothing else: no kernel, bootloader, VIP or Bluetooth update, no stock file replaced, no settings wiped.
   The radio's `hmi` program is only changed in memory while it runs.
 
-## How it differs from WCPTEST8 (read this)
+## How it differs from the wireless part (read this)
 
-WCPTEST8 does nothing unless the SD card asks for it. **This package is active at every start**, with no card:
+The wireless part of WCPFULL does nothing unless the SD card asks for it. **This package is active at every start**, with no card:
 our library is loaded into the radio's screen program each time. That is why it has more risk.
 
 ## Risks, in plain words
 
 - **The changed start line.** If the radio's own shell cannot read our line, the radio's programs might not
   start: no menu, so no remover, and only the UART console inside the radio helps. What was done against this:
-  the line uses only shell features that WCPTEST8's scripts already use; the installer asks the radio's own
+  the line uses only shell features that the wireless part's scripts already use; the installer asks the radio's own
   shell to check the new start script (without running it) and leaves everything untouched if it objects (this
   catches a line the shell cannot read at all, not one it reads differently); if
   anything on the line fails while running, the radio starts as stock. The radio's real shell has never read
@@ -52,12 +53,12 @@ our library is loaded into the radio's screen program each time. That is why it 
 - **The real graphics chip was never tested.** The button may look wrong or not appear. If it cannot draw, it
   draws nothing.
 - **It only works on exactly your 5614 `hmi`.** It checks the file first; on anything else it does nothing.
-- The update itself: same kind of package as WCPTEST8 (only `/opt/wcpui` is written). Installed and removed by
+- The update itself: a small package (only `/opt/wcpui` is written; no chip parts, no stock scripts). Installed and removed by
   the radio's own updater in the emulator (14 Dec 2026), not on the real radio.
 
 ## Before flashing
 
-1. WCPTEST8 is installed and one card test went through (result files on the card). That shows the radio's
+1. WCPFULL is installed and one card test went through (result files on the card). That shows the radio's
    shell runs our kind of script.
 2. Stick: FAT32, **only** `…_WCPPHONES.tar` on it. Check it: `shasum -a 256` must match the list below.
    On the radio's "Select release" screen all our packages look the same (the name is cut off after "WCP"), so
@@ -74,7 +75,7 @@ The radio restarts by itself when done.
 1. **After the restart: does everything work as before?** Radio, media, menus, cable CarPlay. If yes, the
    risky part is over.
 2. A normal start without the card: App-Connect looks stock (no button). Correct.
-3. During a wireless card test (`wcp-test` on the SD card, as in the WCPTEST8 sheet): press APP with no phone
+3. During a wireless card test (`wcp-test` on the SD card, as in [WCPFULL-STEPS.md](WCPFULL-STEPS.md)): press APP with no phone
    connected. About 40 s after the radio started, the Phones button and the phone name should be there.
 4. Tap Phones: the list opens. Take a photo of the screen with the list open, and one with it closed.
 5. Start a wireless session, end it: the button should be back on App-Connect right away.
@@ -113,7 +114,7 @@ The radio restarts by itself when done.
 - WCPPHONES: `b84fe32b17bd8f320f22150c8f266c8972cca9aab08aa236482c658fa45f38f2`
 - WCPPHONESREMOVE: `23a039c431eb8953f52e129cf5c81627b7c143d9f8e7334d40aca8640e51b058`
 - WCPREMOVE (also removes the button): `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
-- WCPTEST8: `ad815c74bc0c0396ca203a16ab3d52cf9192f9369ee071dd3f8fbd9c2266f14a` (with SSH, the standby grace time and the name in the App-Connect tile; WCPPHONES itself unchanged)
+- WCPFULL: `42f57272b05a9866ddffaa0c40265b6c9acd866c5402f7638724a9ae87b2cc34` (the install package it goes on top of)
 - Rebuilt 14 Dec 2026 after a review: the install and remove scripts now `sync` before each file swap; nothing else in
   these packages changed (`opt/wcpui` is byte-identical; the earlier `18f02e48…`, `fb0eb213…`, `aac608a8…` are in
   `build/packages/old/`).

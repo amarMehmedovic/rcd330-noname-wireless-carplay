@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Builds WCPFULL: the radio's whole 5614 update (your own update file, every flag and folder as it is) plus the
-wireless files of WCPTEST8 and its launch.sh lines, with the version mark 5614-WCPF. See docs/WCPFULL-STEPS.md.
+"""Builds WCPFULL, the only install package: the radio's whole 5614 update (your own update file, every flag and
+folder as it is) plus the wireless files and launch.sh lines, with the version mark 5614-WCPF. See
+docs/WCPFULL-STEPS.md. WCPTEST8 is only the build intermediate its opt/wcp and install steps are taken from.
+
+Input check first: the update file must be a whole 5614 6.5" VW PQ ROW update (config.txt, opt/stdplus.ini,
+opt/feature_config.ini, the updater's own file pattern); anything else is refused. Its sha256 is printed, with a loud
+warning if it is not one of the files this was tested with (KNOWN below).
 
 usage: build_full.py <your radio's 5614 update .tar> <WCPTEST8 .tar> [output folder]
        build_full.py --compare <your radio's 5614 update .tar> <WCPFULL .tar>
@@ -127,17 +132,58 @@ def data(n):
     return d[:int(h[-BLK:][124:136].rstrip(b'\0 ') or b'0', 8)]
 
 
-# the update file must be the whole 5614 update this package is meant for
+# The input check: the update file must be the whole 5614 6.5" VW PQ ROW update this package is meant for. Our parts
+# (plug-in, message bus, Phones button positions) were worked out on that software only, and the package is only
+# meant for radios already on it (docs/WCPFULL-STEPS.md). Anything else is refused before anything is written.
+def refuse(why):
+    sys.exit('build_full.py: REFUSED: %s\n  %s is not the 5614 6.5" VW PQ ROW update this package is built from. '
+             'Nothing was written.' % (why, fw))
+
+
+def ini_value(text, key):     # "KEY = value" lines (any spaces around "="), CRLF or LF; all values found
+    return [v.strip() for v in re.findall(rb'(?m)^' + re.escape(key) + rb'[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$', text)]
+
+
+for n in ('config.txt', 'u-boot.bin', 'kernelImage', 'vipImage.bin', 'script/before_app_update.sh',
+          'script/after_app_update.sh', 'opt/launch.sh', 'opt/stdplus.ini', 'opt/feature_config.ini', 'opt/sysupdate'):
+    if n not in get:
+        refuse('it has no %s' % n)
 cfg = data('config.txt')
 for flag in (b'kernel_update:1', b'bootloader_update:1', b'vip_update:1', b'bt_update:1', b'middleware_update:1'):
-    assert flag in cfg, 'config.txt: expected %s' % flag
+    if flag not in cfg:
+        refuse('config.txt has no %s (not a whole update)' % flag.decode())
 items = re.findall(rb'^\[file\]:\[([^\]]*)\]', cfg, re.M)
-assert items == [b'opt', b'etc', b'usr', b'mirrorlink', b'lib/firmware'], items
-for n in ('u-boot.bin', 'kernelImage', 'vipImage.bin', 'script/before_app_update.sh', 'script/after_app_update.sh',
-          'opt/launch.sh', 'opt/stdplus.ini'):
-    assert n in get, 'missing %s' % n
-assert not any(n.startswith('opt/wcp/') or n == 'opt/wcp/' for n in names), 'the update file already has opt/wcp'
-assert 'script/after_app_update.stock.sh' not in get
+if items != [b'opt', b'etc', b'usr', b'mirrorlink', b'lib/firmware']:
+    refuse('config.txt lists other folders: %s' % b' '.join(items).decode(errors='replace'))
+std = data('opt/stdplus.ini')
+for key, want in ((b'AP_VER', b'7.4.0.3'), (b'CUSTM_PQ', b'5614'), (b'CUSTM_MQB', b'5614'), (b'PACK_TYPE', b'VW_PQ_PSS')):
+    if ini_value(std, key) != [want]:
+        refuse('opt/stdplus.ini: %s is %s, expected %s' % (key.decode(), b','.join(ini_value(std, key)).decode(errors='replace')
+                                                           or 'missing', want.decode()))
+feat = data('opt/feature_config.ini')
+for key, want in ((b'PROJECT', b'ROW'), (b'PLATFORM', b'PQ'), (b'BRAND', b'VW')):
+    if ini_value(feat, key) != [want]:
+        refuse('opt/feature_config.ini: %s is %s, expected %s' % (key.decode(), b','.join(ini_value(feat, key)).decode(errors='replace')
+                                                                  or 'missing', want.decode()))
+if b'std_plus_pss-6.5inch*.tar' not in data('opt/sysupdate'):
+    refuse('its updater does not look for std_plus_pss-6.5inch*.tar (not the 6.5" radio)')
+if any(n.startswith('opt/wcp/') or n == 'opt/wcp/' for n in names):
+    refuse('it already has opt/wcp (a package of ours, not the stock update)')
+if 'script/after_app_update.stock.sh' in get:
+    refuse('it already has script/after_app_update.stock.sh (a WCPFULL, not the stock update)')
+# The update files this was tested with (in the emulator only; no file has been flashed on a car yet).
+KNOWN = {'f4e029d18bcd63211ccd0ee2c507e50cfecbb3b63622abe32057f59c1ac074a7':
+         'std_plus_pss-6_5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar (the owner\'s file)'}
+fw_sha = hashlib.sha256(open(fw, 'rb').read()).hexdigest()
+print('input: %s\n  sha256 %s' % (fw, fw_sha))
+if fw_sha in KNOWN:
+    print('  known file: %s' % KNOWN[fw_sha])
+else:
+    bar = '!' * 78
+    sys.stderr.write('%s\nWARNING: this 5614 update file is NOT the one this project was tested with.\n'
+                     'It passed the checks above (5614, 6.5", VW PQ ROW, whole update), but only these were tested:\n%s'
+                     'Building anyway. Compare its contents before you flash anything built from it.\n%s\n'
+                     % (bar, ''.join('  %s  %s\n' % kv for kv in KNOWN.items()), bar))
 
 # opt/stdplus.ini: AP_VER 7.4.0.3 -> 7.4.0.4 (one character; the line VIPAP_VER=7.4.0.3 stays)
 ini = data('opt/stdplus.ini')

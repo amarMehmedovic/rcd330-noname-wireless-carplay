@@ -8,7 +8,7 @@ project has run in a car yet.
 Open an issue with the "Test report / bug" template and include:
 
 - the radio's **part number** and **software version** (System information, e.g. 6RD035187B / 5614);
-- which **package** you flashed (WCPTEST8, WCPFULL, WCPPHONES, …) and the version mark shown afterwards;
+- which **package** you flashed (WCPFULL, WCPPHONES, …) and the version mark shown afterwards;
 - the **dongle**: make and model, and its USB ID (in `wcp-result.txt`, or `lsusb` on a computer);
 - your **iPhone model and iOS version**, and the SD-card options you used (`wcp-airplay.txt`, `wcp-audio.txt`, …);
 - the log files from the SD card: `wcp-result.txt`, and the other `wcp-*.txt` files that are there

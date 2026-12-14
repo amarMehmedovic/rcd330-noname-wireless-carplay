@@ -568,7 +568,7 @@ underruns …; RTCP …`. At session start: `audio preset: opus (from file …):
 - `wcp-vmf` builds for ARM against the firmware's library (glibc 2.4 symbols only); its line protocol was checked on
   the build machine against a stand-in library. **Never run against the real VMF** (emulator or radio).
 
-- WCPTEST8 (`package/run.sh`, `docs/WCPTEST8-STEPS.md`) sets `WCP_TRANSLATE=1`, `WCP_RADIO_HOOK=vmf`,
+- WCPTEST8 (`package/run.sh`, `docs/WCPFULL-STEPS.md`) sets `WCP_TRANSLATE=1`, `WCP_RADIO_HOOK=vmf`,
   `WCP_VMF_HELPER=/opt/wcp/wcp-vmf` and `WCP_CARD_DIR=<card>` in `ap.env`, so `wcp-vmf.txt` goes to the card.
 
 ## 8. Translator-side choices that are inferred

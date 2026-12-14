@@ -4,7 +4,8 @@
 #
 #   FW=/path/to/std_plus_pss-6_5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar scripts/build-all.sh
 #
-# Output: build/out/ (built files) and build/packages/ (WCPTEST8 + WCPREMOVE, and WCPPHONES + WCPPHONESREMOVE).
+# Output: build/out/ (built files) and build/packages/ (WCPFULL, the only install package, built from FW and the
+# intermediate WCPTEST8; WCPREMOVE; WCPPHONES + WCPPHONESREMOVE); flash/ gets WCPFULL, WCPREMOVE, WCPPHONES(REMOVE).
 # Stages can be run on their own: scripts/build-all.sh sysroot|radio|kernel|driver|userland|dropbear|wcpd|radioparts|package
 # Extra stages, never in the default run (the translator's audio decoders, not in any package yet; they do not
 # read FW, but the check below still wants it set): scripts/build-all.sh codecs wcpd_audio
@@ -113,7 +114,7 @@ stage_userland() {
     for f in rtl8821c_fw.bin rtl8821c_config.bin; do zstd -dfq "$B/fw/lib/firmware/rtl_bt/$f.zst" -o "$OUT/$f"; done
 }
 
-# SSH for the owner's debugging rounds (docs/WCPTEST8-STEPS.md "SSH"): Dropbear from the pinned official release
+# SSH for the owner's debugging rounds (docs/WCPFULL-STEPS.md "SSH"): Dropbear from the pinned official release
 # tarball (fetch-deps.sh dropbear), static ARM (musl), one multi-call binary with only the server and dropbearkey ->
 # build/out/dropbearmulti (run as "dropbearmulti dropbear ..." / "dropbearmulti dropbearkey ..."). Build options:
 # userland/dropbear-localoptions.h (keys only: password login not compiled in). One small source change,
@@ -234,17 +235,33 @@ stage_wcpui() {
     fi
 }
 
+# WCPFULL is the only install package (owner's decision, 15 Dec 2026; docs/WCPFULL-STEPS.md): the whole stock 5614
+# update plus our files, only for radios already on 5614. build.py still makes WCPTEST8, but only as the build
+# intermediate build_full.py takes opt/wcp and the install steps from; it never goes to flash/.
 stage_package() {
     log "update packages"
     mkdir -p "$B/packages"
     python3 -I "$ROOT/package/build.py" "$FW" "$OUT" "$B/packages"
+    # refuses anything but a whole 5614 6.5" VW PQ ROW update; warns if the file is not the tested one
+    python3 -I "$ROOT/package/build_full.py" "$FW" "$B/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar" "$B/packages"
     ls -l "$B/packages"
-    # Ready-to-flash copies in the repo's git-ignored flash/ folder (see flash/README.md).
-    mkdir -p "$ROOT/flash"
-    for p in WCPTEST8 WCPREMOVE WCPPHONES WCPPHONESREMOVE WCPFULL; do
-        [ ! -f "$B/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_$p.tar" ] || cp "$B/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_$p.tar" "$ROOT/flash/"
+    # Ready-to-flash copies in the repo's git-ignored flash/ folder (see flash/README.md): WCPFULL, its remover and
+    # the Phones add-on with its remover. Nothing else belongs there; an older WCPTEST8 found there is moved aside.
+    mkdir -p "$ROOT/flash" "$B/packages/old"
+    local p f n list="WCPFULL WCPREMOVE WCPPHONES WCPPHONESREMOVE"
+    for f in "$ROOT"/flash/std_plus_pss-6.5inch_*.tar; do
+        [ -f "$f" ] || continue
+        n=${f##*_ROW_}; n=${n%.tar}
+        case " $list " in *" $n "*) ;; *) mv "$f" "$B/packages/old/$(basename "$f" .tar)-was-in-flash.tar"; echo "moved aside: $f" ;; esac
     done
-    (cd "$ROOT/flash" && sha256sum std_plus_pss-6.5inch_*.tar > SHA256SUMS && cat SHA256SUMS)
+    rm -f "$ROOT/flash/SHA256SUMS"
+    for p in $list; do
+        f=std_plus_pss-6.5inch_5614_VW_PQ_ROW_$p.tar
+        [ -f "$B/packages/$f" ] || continue
+        cp "$B/packages/$f" "$ROOT/flash/"
+        (cd "$ROOT/flash" && sha256sum "$f" >> SHA256SUMS)
+    done
+    cat "$ROOT/flash/SHA256SUMS"
 }
 
 if [ $# -gt 0 ]; then

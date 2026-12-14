@@ -108,8 +108,11 @@ docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:
 `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in, `wcp-vmf`, then the packages, and copies the
 finished packages with `SHA256SUMS` into `flash/`. Single stages: append their names, e.g.
 `scripts/build-all.sh wcpd package`. Extra stages that are not in the default run: `codecs wcpd_audio` (the audio
-decoders). WCPFULL is built separately with `package/build_full.py <your update .tar> <WCPTEST8 .tar> build/packages`;
-the next package stage copies it to `flash/` too. Manual steps and toolchain details: [BUILDING.md](BUILDING.md); Mac setup: [SETUP-MAC.md](SETUP-MAC.md).
+decoders). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
+WCPTEST8 with `package/build_full.py`, and copies WCPFULL, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE (never WCPTEST8)
+to `flash/` with their `SHA256SUMS`. `build_full.py` first refuses any input that is not a whole 5614 6.5" VW PQ ROW
+update (`config.txt`, `opt/stdplus.ini`, `opt/feature_config.ini`, the updater's own file pattern), prints the
+input's sha256 and warns loudly if it is not one of the tested files (its `KNOWN` list). Manual steps and toolchain details: [BUILDING.md](BUILDING.md); Mac setup: [SETUP-MAC.md](SETUP-MAC.md).
 
 What the build takes from your update file: the radio's kernel (to recover its symbol checksums), the radio's own
 libraries (to link and check `wcpdev.so`, `wcp-vmf` and the Phones add-on against them; never shipped), the `hmi`
@@ -188,11 +191,13 @@ Pitfalls found so far:
 
 | Package | What it does |
 |---|---|
-| `…_WCPTEST8.tar` | The wireless test package: adds `/opt/wcp` and two background lines to `/opt/launch.sh`. Does nothing unless an SD card holds `wcp-test`. Version mark `5614-WCP8` |
-| `…_WCPFULL.tar` | The whole stock 5614 update plus WCPTEST8's wireless files; mark `5614-WCPF`. Built, emulator only, not recommended for a first try ([WCPFULL-STEPS.md](WCPFULL-STEPS.md)) |
-| `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Install only after a WCPTEST8 card test went well ([WCPPHONES-STEPS.md](WCPPHONES-STEPS.md)) |
-| `…_WCPREMOVE.tar` | Removes everything WCPTEST7/8, WCPFULL's wireless part and WCPPHONES added; version back to `5614` |
+| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-WCPF`. Only for radios already on 5614 ([WCPFULL-STEPS.md](WCPFULL-STEPS.md)) |
+| `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Goes on after WCPFULL, once a card test went well; reflashing WCPFULL turns it off ([WCPPHONES-STEPS.md](WCPPHONES-STEPS.md)) |
+| `…_WCPREMOVE.tar` | Removes the wireless part of WCPFULL (and of the old WCPTEST7/8) and WCPPHONES; version mark back to `5614` |
 | `…_WCPPHONESREMOVE.tar` | Removes only the Phones button |
+
+WCPTEST8 (`/opt/wcp` only, all chip flags 0) is still built, but only as the intermediate `build_full.py` takes
+`opt/wcp` and the install steps from. It is not offered for flashing.
 
 Every package is named `std_plus_pss-6.5inch_5614_VW_PQ_ROW_<NAME>.tar` (the updater looks for
 `std_plus_pss-6.5inch*.tar`). Only one may be on the USB stick. Packages are built from your own update file and are
@@ -200,11 +205,26 @@ Every package is named `std_plus_pss-6.5inch_5614_VW_PQ_ROW_<NAME>.tar` (the upd
 
 ### Safety rules (do not relax)
 
+**The full image is the install (owner's decision, 15 Dec 2026),** so that every radio ends up on the same base:
+stock 5614 plus our files. It is only for radios already on 5614 (see "Who WCPFULL is for" below). The full image
+still follows these rules:
+- Every stock member of the update file is kept byte for byte, in the same order (`build_full.py --compare`).
+  Only `opt/stdplus.ini` (`AP_VER` 7.4.0.3 → 7.4.0.4, same size) and `script/after_app_update.sh` change; our
+  `opt/wcp` and `after_app_update.stock.sh` are added.
+- The stock scripts are unchanged: `config.txt` and `before_app_update.sh` are the update file's; the stock
+  `after_app_update.sh` is kept byte for byte as `after_app_update.stock.sh` and runs first.
+- Our steps run only after the stock after-script ended with status 0; then `AP_VER` goes back to 7.4.0.3.
+- At run time nothing of ours starts without the SD card trigger (rules below).
+
+The removers and the Phones add-on are small packages:
 - `config.txt`: `kernel_update:0`, `bootloader_update:0`, `vip_update:0`, `bt_update:0`, `middleware_update:1`, and
-  only `[file]:[opt/wcp]` (or `opt/wcpui`). Never list `opt` itself (the updater then deletes `/pss1/stdplus.ini`).
-  Never reuse the stock scripts (they wipe `/opt/gresfiles`, write the logo partition, wipe `/pss2/app_data`).
-- `opt/stdplus.ini` in the package is your own file with only `AP_VER` changed (the updater refuses an equal
+  only `[file]:[opt/wcp]` (or `opt/wcpui`). Never list `opt` itself there (the updater then deletes
+  `/pss1/stdplus.ini`). Never reuse the stock scripts in them (they wipe `/opt/gresfiles`, write the logo partition,
+  wipe `/pss2/app_data`).
+- `opt/stdplus.ini` in such a package is your own file with only `AP_VER` changed (the updater refuses an equal
   version). It is read by the updater, never installed.
+
+Rules for our files and scripts (all packages):
 - The after-script checks every shipped file against `MANIFEST.sha256` before touching `/opt/launch.sh`, keeps a
   byte-exact copy, `sync`s before every `mv` that replaces a radio file, and leaves `launch.sh` untouched if anything
   fails.
@@ -220,8 +240,8 @@ Every package is named `std_plus_pss-6.5inch_5614_VW_PQ_ROW_<NAME>.tar` (the upd
 - No fixed Wi-Fi password: a random one per test (or the first line of `wcp-test`), written to the card.
 - SSH (Dropbear) only runs during a card test, only on the dongle's access point address, keys only (no password),
   keys from the card.
-- The version mark (`CUSTM_PQ`/`CUSTM_MQB` in `/pss1/stdplus.ini`, at most 9 characters) shows the installed package
-  in System information. The removers put every file back byte for byte.
+- The version mark (`CUSTM_PQ`/`CUSTM_MQB`, at most 9 characters) shows the installed package in System
+  information (`5614-WCPF`). WCPREMOVE puts `launch.sh` back byte for byte and the mark back to `5614`.
 - Recovery of last resort is the UART console inside the radio (3.3 V USB-serial adapter).
 
 ### The radio's update process (seen in the emulator with the radio's own `sysupdate`)
@@ -232,6 +252,41 @@ mode prepares and restarts into update mode, which mounts the USB stick, reads `
 with the VIP, runs `before_app_update.sh`, backs up `/opt`, extracts each `[file]` item, runs `after_app_update.sh`,
 restores the coding into `/opt/stdplus.ini` and restarts. Details: [FINDINGS.md](FINDINGS.md),
 `test/full-emulator/update-test/README.md`.
+
+### What the updater checks, and who WCPFULL is for (read from the updater's code, 15 Dec 2026)
+
+Behaviour only; the code positions are in the git-ignored `build/re/NOTES.md`.
+
+- **Accepting a package** (normal mode, from the menu):
+  - The package's `PACK_TYPE` must match the radio's brand and platform from its own `stdplus.ini` (VW PQ; VW PQ
+    with high-speed CAN, MQB and Skoda are other types). Mismatch: error 6, "Variant conflict".
+  - `AP_VER` must differ from the radio's. The compare finds the first differing number: newer and older are both
+    accepted. **There is no downgrade protection.** An equal version is refused in normal mode only (error 6);
+    in update mode it passes.
+  - **Nothing else:** no part number, hardware version or region is compared. The package's `stdplus.ini` has no
+    such fields, and the part number is only read for display. The 6.5" screen size only enters through the file
+    name the updater looks for (`std_plus_pss-6.5inch*.tar`).
+- **Chip parts** (each only if its `config.txt` flag is 1): kernel and bootloader are compared with the versions
+  actually running (the updater writes them into `/opt/stdplus.ini` first), Bluetooth with the radio's `[VIP]
+  BT_VER`, the VIP bootloader and program with the radio's `[VIP] VIPBL_VER`/`VIPAP_VER`. **Equality only:** any
+  difference, older or newer, means a flash, and a missing VIP value means a flash too.
+- **Scripts:** the updater runs `before_app_update.sh` before any kernel, bootloader or VIP write, and
+  `after_app_update.sh` after the copy. It ignores the exit status of both. So a package script cannot stop an
+  update cleanly; killing the updater would leave the update flag set (the next start goes straight back into the
+  updater). That is why WCPFULL has no radio-side guard.
+- **Which radios the 5614 file covers:** its VIP image lists 12 part numbers of the 035187 family (VW and Skoda PQ,
+  among them 6RD035187, 6RD035187A and 6RD035187B). Whether the VIP itself refuses a foreign part number is unknown
+  (it can report an error code).
+- **Consequences:**
+  - On a radio already on 5614 (same kernel, bootloader, Bluetooth and VIP versions) every chip step is skipped.
+    Seen in the emulator for kernel, bootloader and Bluetooth; for the VIP inferred from the code (the emulated VIP
+    has other numbers and was planned for a flash).
+  - On any other VW PQ 6.5" radio it would be accepted and would rewrite VIP, bootloader, kernel and Bluetooth with
+    the 5614 versions: a downgrade on newer radios, on hardware never tried. That can brick the radio, possibly
+    beyond UART (a broken VIP bootloader).
+  - Hence the rule in every user document: **only radios whose System information shows Software 5614, Part number
+    6RD035187B, Bluetooth C210.** 6RD035187B is also the Desay version's part number; the Desay uses `.bin`
+    updates and should ignore our `.tar` (inferred).
 
 ## 7. Conventions
 
@@ -250,7 +305,7 @@ restores the coding into `/opt/stdplus.ini` and restarts. Details: [FINDINGS.md]
 
 ## 8. Where to continue
 
-1. **First car run** with WCPTEST8 and the dongle, following [WCPTEST8-STEPS.md](WCPTEST8-STEPS.md): dongle IDs, driver
+1. **First car run** with WCPFULL and the dongle, following [WCPFULL-STEPS.md](WCPFULL-STEPS.md): dongle IDs, driver
    load, access point channel, the Apple chip's certificate size, the listen log (which requests the iPhone sends
    over Wi-Fi, which AirPlay profile it accepts), and the translator's timing log.
 2. If the iPhone does not connect with the default profile: rerun with `wcp-airplay.txt` holding `carplay-hk`, then
@@ -259,4 +314,4 @@ restores the coding into `/opt/stdplus.ini` and restarts. Details: [FINDINGS.md]
 4. Open car-only questions: whether `wcpbind` can bind on the radio's root file system, whether a plain `reboot`
    works in normal mode, whether the VIP sends STANDBY at ignition off and whether the dongle keeps power, whether
    the radio has BSD ptys for SSH, the radio's real CPU headroom (i.MX6 Solo, 1 × Cortex-A9, 800 MHz).
-5. Later: the Phones button package on the car (only after a good WCPTEST8 run).
+5. Later: the Phones button package on the car (only after a good WCPFULL card run).

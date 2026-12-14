@@ -252,7 +252,7 @@ docker run --rm -v "$PWD":/work -w /work rcd330-build plugin/test/run_host_test.
 ## 7. Installation proposal (superseded: WCPTEST8 does it)
 
 **WCPTEST8 implements this** with a one-boot marker and an automatic restart, because the SD card is mounted
-only after `launch.sh` (see `package/run.sh`, `package/boot.sh`, `docs/WCPTEST8-STEPS.md`). The text below is
+only after `launch.sh` (see `package/run.sh`, `package/boot.sh`, `docs/WCPFULL-STEPS.md`). The text below is
 the original proposal.
 
 ### Mounts
