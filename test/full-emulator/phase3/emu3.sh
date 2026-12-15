@@ -140,6 +140,14 @@ layer)
         install -m 755 "$B/plugin/wcpdev.so" "$B/plugin/wcpbind" "$ROOT/plugin/wcp-radio-hook.sh" "$O/layer/opt/wcp/plugin/"
         printf 'events=1\n' > "$O/layer/opt/wcp/plugin/plugin.conf"
     else echo "note: no build/plugin/{wcpdev.so,wcpbind} (plugin/build.sh); P3_DEVPLUG=wrap falls back to devshim" >&2; fi
+    # the install package's own flash files (busybox, the programs archive, its manifest), for "p3 ramfolder"
+    PF=$B/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
+    if [ -f "$PF" ] && tar -tf "$PF" wcp/programs.tar.xz >/dev/null 2>&1; then
+        mkdir -p "$O/layer/opt/wcp" "$O/p3pkg"
+        tar -xf "$PF" -C "$O/p3pkg" wcp/busybox wcp/programs.tar.xz wcp/MANIFEST.sha256
+        install -m 755 "$O/p3pkg/wcp/busybox" "$O/p3pkg/wcp/programs.tar.xz" "$O/p3pkg/wcp/MANIFEST.sha256" "$O/layer/opt/wcp/"
+        rm -rf "$O/p3pkg"
+    else echo "note: no WCPFULL with programs.tar.xz in build/packages (p3 ramfolder will not work)" >&2; fi
     echo "${P3_DEVPLUG:-devshim}" > "$O/layer/opt/phase3/devplug"
     echo "${P3_PASSES:-D}" > "$O/layer/opt/phase3/passes"
     cp "$C/stage/opt/lib/libCarPlayPlatformDevice.so" "$O/layer/opt/phase3/stock-device.so"   # for the A/B pass

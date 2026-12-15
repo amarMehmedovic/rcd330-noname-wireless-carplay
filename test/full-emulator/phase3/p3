@@ -88,6 +88,19 @@ pattern) case "$2" in off) : > /tmp/p3-nopattern; echo "test pattern off (from t
     *) rm -f /tmp/p3-nopattern; echo "test pattern on";; esac ;;
 vmf) $B tail -n "${2:-20}" /tmp/vmf.log ;;
 applog) $B tail -n "${2:-20}" /tmp/app.log ;;
+ramfolder) # the package's programs into a RAM disk at /tmp/wcp, the way run.sh does it at the start of a card test
+    # (needs the package's /opt/wcp files in the layer: emu3.sh puts them there when WCPFULL is built)
+    M=/opt/wcp; T=/tmp/wcp; X=$T/bin; PB=$M/busybox
+    [ -x $PB ] && [ -f $M/programs.tar.xz ] || { echo "no $M/busybox or programs.tar.xz in this layer"; exit 1; }
+    $B grep -q " $T tmpfs " /proc/mounts || { [ -z "$(ls -A $T 2>/dev/null)" ] && mkdir -p $T && /bin/busybox mount -t tmpfs -o size=24m,mode=0755 wcp $T; }
+    $B grep " $T " /proc/mounts || { echo "no RAM disk at $T"; exit 1; }
+    want=$($B grep '  programs.tar.xz$' $M/MANIFEST.sha256 | $B cut -c1-64); got=$($PB sha256sum $M/programs.tar.xz | $B cut -c1-64)
+    [ -n "$want" ] && [ "$want" = "$got" ] || { echo "archive hash differs"; exit 1; }
+    read u0 r < /proc/uptime; rm -rf $X; mkdir $X && $PB tar -xJf $M/programs.tar.xz -C $X || { echo "unpack failed"; exit 1; }
+    n=0; while read -r h f; do [ "$($PB sha256sum $X/$f | $B cut -c1-64)" = "$h" ] || { echo "$f differs"; exit 1; }; n=$((n+1)); done < $X/MANIFEST.sha256
+    read u1 r < /proc/uptime; : > /tmp/p3-ram
+    echo "unpacked and checked $n files into $X: uptime $u0 -> $u1 s; $($PB df -k $T | $B tail -n 1)"
+    $B killall wcpd wcpd-audio 2>/dev/null; echo "the next p3 wireless-vmf runs wcpd and wcp-vmf from $X" ;;
 # ---- wireless test (docs/translator-design.md §10 "With the VMF radio side"): every command is a digit-free word,
 # because the console garbles typed digits (run C1). The translator does the whole radio side itself.
 wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wireless-vmf-cable|wireless-vmf-dongle|wireless-vmf-opus|wireless-vmf-term|wireless-vmf-standby)
@@ -103,6 +116,9 @@ wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wirele
     # give the fake iPhone its audio sequence with P3_FAKE="--streams screen --audio-plan /opt/phase3/audio"
     # P3_TB=wcpd-audio: the decoder build (the one the packages ship as /opt/wcp/wcpd) also without a preset
     TB=${P3_TB:-wcpd}; [ -n "${P3_AUDIO:-}" ] && TB=wcpd-audio
+    # after "p3 ramfolder": the translator and its VMF helper are the package's own, run from the RAM disk
+    # (/tmp/wcp/bin, unpacked from /opt/wcp/programs.tar.xz as run.sh does); TB=ram:wcpd in the env line
+    WR=$W; if [ -f /tmp/p3-ram ] && [ -x /tmp/wcp/bin/wcpd ]; then WR=/tmp/wcp/bin; TB=wcpd; echo "binaries from the RAM folder $WR"; fi
     if wcpd_alive && ! $B grep -qxF "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N TB=$TB" /tmp/wcpt.env 2>/dev/null; then
         echo "translator runs with another test phone, name or audio preset: restarting it"; $B killall wcpd wcpd-audio 2>/dev/null; sleep 2
     fi
@@ -114,8 +130,8 @@ wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wirele
         [ -f /tmp/wcpt.out ] && $B cat /tmp/wcpt.out >> /tmp/wcpt.out.old; : > /tmp/wcpt.out
         echo "starting the translator (VMF radio side, test phone $BT, name \"$N\")"
         WCP_PHONE_NAME="$N" WCP_PHONES_FILE=/tmp/wcpt-no-phones WCP_GUARD_ROOT=$G WCP_STATE_DIR=/tmp/wcp-state WCP_RADIO=127.0.0.1:5000 WCP_TRANSLATE_PORT=7000 \
-        WCP_RADIO_HOOK=vmf WCP_VMF_HELPER=$W/wcp-vmf WCP_PHONE_BT=$BT WCP_VMF_LOG=/tmp/wcp-vmf.txt WCP_AUDIO=${P3_AUDIO:-} WCP_POWER_FILE=/tmp/wcp/power \
-            $B setsid $W/$TB --translate lo /tmp/wcpt.log >> /tmp/wcpt.out 2>&1 < /dev/null &
+        WCP_RADIO_HOOK=vmf WCP_VMF_HELPER=$WR/wcp-vmf WCP_PHONE_BT=$BT WCP_VMF_LOG=/tmp/wcp-vmf.txt WCP_AUDIO=${P3_AUDIO:-} WCP_POWER_FILE=/tmp/wcp/power \
+            $B setsid $WR/$TB --translate lo /tmp/wcpt.log >> /tmp/wcpt.out 2>&1 < /dev/null &
         # (setsid + no "wait" for it below: run V1 hung in "wait", which also waited for wcpd)
         echo $! > /tmp/wcpt.pid
         i=0; while [ $i -lt 30 ] && ! $B grep -q "listening on port" /tmp/wcpt.out; do sleep 1; i=$((i+1)); done
@@ -251,6 +267,8 @@ wireless test (translator with its own VMF radio side; no digits needed):
   p3 wireless-vmf-noconnect  a new phone, do not tap: the start times out once, no retry
   P3_NAME='...' p3 wireless-vmf   another name for the App-Connect tile (201:3; default "Test’s iPhone", empty: none)
   P3_TB=wcpd-audio p3 wireless-vmf   the same with the decoder build the packages ship (no audio preset)
+  p3 ramfolder            unpack the package's programs.tar.xz into a RAM disk (/tmp/wcp/bin), as run.sh does; the
+                          next p3 wireless-vmf then runs the package's own wcpd and wcp-vmf from there
   p3 wlog | vlog | flog | pluglog   translator / VMF log / fake iPhone / plug-in logs     p3 wstat  status
   p3 fallback-devshim     if the dual-mode plug-in fails: restart carplayd + carplay_App with devshim
 H

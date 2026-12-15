@@ -5,7 +5,7 @@
 # intermediate WCPFULL takes opt/wcp and the steps from; it is checked only as that. Run inside the rcd330-build
 # container; the scripts run under the package-era busybox sh (ARM, via the container's ARM user-mode emulation):
 #
-#   docker run --rm --tmpfs /small:size=64m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro \
+#   docker run --rm --tmpfs /small:size=80m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro \
 #       -w /work rcd330-build sh package/rehearse.sh
 #
 # The --tmpfs gives a small real file system for the "too little room" checks of WCPFULL (without it they FAIL).
@@ -27,7 +27,21 @@ trap 'rm -rf "$W"' EXIT
 # the busybox applets as commands; stubs (no-op sleep, insmod, reboot ...) come first where a test asks
 mkdir -p $W/bb $W/stubs
 for a in $($BBX --list); do ln -s "$PWD/$BBX" $W/bb/$a; done
-for c in insmod dmesg mount reboot; do printf '#!/bin/sh\necho "$0 $*" >> %s/stub-calls\nexit 0\n' "$W" > $W/stubs/$c; done
+for c in insmod dmesg reboot; do printf '#!/bin/sh\necho "$0 $*" >> %s/stub-calls\nexit 0\n' "$W" > $W/stubs/$c; done
+# mount: "mount -t tmpfs ... <dir>" (our RAM disk) is modelled by a line in <root>/proc/mounts, which is all boot.sh and
+# run.sh look at; it also notes whether the folder was empty. With $W/no-mount it does nothing and still exits 0 (as the
+# emulator's mount shim can). Also used where the scripts run without the other stubs ($W/mstub).
+cat > $W/stubs/mount <<EOF
+#!/bin/sh
+echo "\$0 \$*" >> $W/stub-calls
+case " \$* " in *" -t tmpfs "*)
+    for d in "\$@"; do :; done
+    echo "tmpfs \$d empty=\$([ -z "\$(ls -A "\$d" 2>/dev/null)" ] && echo yes || echo no)" >> $W/mount-calls
+    [ -e $W/no-mount ] || echo "wcp \$d tmpfs rw,relatime,size=24576k,mode=755 0 0" >> \$R/proc/mounts ;;
+esac
+exit 0
+EOF
+mkdir -p $W/mstub; ln -s $W/stubs/mount $W/mstub/mount
 printf '#!/bin/sh\nexit 0\n' > $W/stubs/sleep
 chmod +x $W/stubs/*
 SH="$PWD/$BBX sh"
@@ -55,15 +69,24 @@ newroot() { # $1 = dir, $2 = package on the stick ("" = none)
     tar -xOf "$FW" opt/stdplus.ini > $1/pss1/stdplus.ini
     stick $1 "$2"
     echo "100.00 90.00" > $1/proc/uptime
+    mem $1 600000 100000
 }
+mem() { printf 'MemTotal:      1000000 kB\nMemFree:        %s kB\nBuffers:           100 kB\nCached:         %s kB\n' $2 $3 > $1/proc/meminfo; }   # free RAM as run.sh/boot.sh read it
 wfiles() { tar -xf $PS -C $1/opt wcp; }   # our files in <root>/opt/wcp as an install leaves them (run.sh, boot.sh checks)
+# Stand-ins for the programs run.sh unpacks from programs.tar.xz: the archive is hash-checked, so a test that wants its
+# own wcpd, hostapd ... puts it in <root>/xsrc and calls repack: a new archive (with its own manifest inside) and the
+# matching line in <root>/opt/wcp/MANIFEST.sha256, as build.py makes them. The shipped run.sh has no switch for this.
+repack() { # $1 = root
+    (cd $1/xsrc && rm -f MANIFEST.sha256 && sha256sum * > ../xman && mv ../xman MANIFEST.sha256 && chmod 755 * && tar --format=ustar -cf - *) | xz -1 --check=crc32 > $1/opt/wcp/programs.tar.xz
+    sed -i "s/^[0-9a-f]*  programs.tar.xz\$/$(sha256sum < $1/opt/wcp/programs.tar.xz | cut -c1-64)  programs.tar.xz/" $1/opt/wcp/MANIFEST.sha256
+}
 # a stand-in package with a damaged copy of our files: $1 runs in the unpacked wcp/ folder; makes $W/bad.tar
 badstick() {
     rm -rf $W/bx; mkdir -p $W/bx; tar -xf $PS -C $W/bx; (cd $W/bx/wcp && eval "$1"); tar -cf $W/bad.tar -C $W/bx wcp; rm -rf $W/bx
 }
 run() { # $1 = root, $2 = script, rest = env
     _root=$1; _script=$2; shift 2
-    env -i PATH=$BBPATH R=$_root "$@" $SH $_script
+    env -i PATH=$W/mstub:$BBPATH R=$_root "$@" $SH $_script
 }
 tar -xOf "$FW" opt/launch.sh > $W/launch.orig
 tar -xOf "$FW" opt/stdplus.ini > $W/ini.orig
@@ -84,7 +107,7 @@ check "launch.sh: still executable" '[ -x $W/r1/opt/launch.sh ]'
 check "saved copy = the radio's launch.sh, byte for byte" 'cmp -s $W/r1/opt/wcp/launch.sh.orig $W/launch.orig'
 check "stdplus.ini: CUSTM_PQ/MQB = 5614-WCPF with \\r\\n" 'grep -q "^CUSTM_PQ=5614-WCPF.$" $W/r1/pss1/stdplus.ini && grep -q "^CUSTM_MQB=5614-WCPF.$" $W/r1/pss1/stdplus.ini'
 check "stdplus.ini: only those two lines differ" '[ "$(diff $W/ini.orig $W/r1/pss1/stdplus.ini | grep -c "^[<>]")" = 4 ]'
-check "files executable" '[ -x $W/r1/opt/wcp/boot.sh ] && [ -x $W/r1/opt/wcp/wcp-vmf ] && [ -x $W/r1/opt/wcp/plugin/wcpbind ]'
+check "files executable" '[ -x $W/r1/opt/wcp/boot.sh ] && [ -x $W/r1/opt/wcp/busybox ] && [ -x $W/r1/opt/wcp/plugin/wcpbind ]'
 a=$(sum $W/r1/opt/launch.sh); b=$(sum $W/r1/pss1/stdplus.ini)
 run $W/r1 $W/installF.sh
 check "install twice: launch.sh unchanged" '[ "$(sum $W/r1/opt/launch.sh)" = "$a" ]'
@@ -120,9 +143,11 @@ unverified() { # $1 = name, $2 = root (with a damaged stick), $3 = expected laun
 }
 badstick 'head -c 5000 plugin/wcpdev.so > x; cat x > plugin/wcpdev.so; rm x'; newroot $W/m1 $W/bad.tar
 unverified "wcpdev.so truncated" $W/m1 $W/launch.orig $W/ini.orig
-badstick 'printf X | dd of=wcpd bs=1 seek=1000 conv=notrunc 2>/dev/null'; newroot $W/m1 $W/bad.tar
-unverified "wcpd one byte changed" $W/m1 $W/launch.orig $W/ini.orig
-badstick 'rm rtk-btfw'; newroot $W/m1 $W/bad.tar
+badstick 'head -c 2000000 programs.tar.xz > x; cat x > programs.tar.xz; rm x'; newroot $W/m1 $W/bad.tar
+unverified "the archive cut short" $W/m1 $W/launch.orig $W/ini.orig
+badstick 'printf X | dd of=programs.tar.xz bs=1 seek=100000 conv=notrunc 2>/dev/null'; newroot $W/m1 $W/bad.tar
+unverified "the archive (programs.tar.xz) one byte changed" $W/m1 $W/launch.orig $W/ini.orig
+badstick 'rm boot.sh'; newroot $W/m1 $W/bad.tar
 unverified "a file missing" $W/m1 $W/launch.orig $W/ini.orig
 badstick 'rm MANIFEST.sha256'; newroot $W/m1 $W/bad.tar
 unverified "manifest missing" $W/m1 $W/launch.orig $W/ini.orig
@@ -137,7 +162,7 @@ unverified "no package on the stick" $W/m1 $W/launch.orig $W/ini.orig
 badstick 'head -c 5000 plugin/wcpdev.so > x; cat x > plugin/wcpdev.so; rm x'
 newroot $W/m1 $PS; run $W/m1 $W/installF.sh; stick $W/m1 $W/bad.tar
 unverified "installed before, then a damaged install over it: the earlier lines and files come out" $W/m1 $W/launch.orig $W/ini.orig
-badstick 'rm rtk-btfw'; newroot $W/m1 $W/bad.tar; run $W/m1 $W/installF.sh; stick $W/m1 $PS; run $W/m1 $W/installF.sh
+badstick 'rm boot.sh'; newroot $W/m1 $W/bad.tar; run $W/m1 $W/installF.sh; stick $W/m1 $PS; run $W/m1 $W/installF.sh
 check "a damaged install, then the package again (whole): same as a fresh install" '[ "$(sum $W/m1/opt/launch.sh)" = "$a" ] && [ "$(sum $W/m1/pss1/stdplus.ini)" = "$b" ]'
 
 echo "== WCPREMOVE"
@@ -162,21 +187,22 @@ grep /opt/wcp/ $W/r8/opt/launch.sh | sed "s#/pss2/#$W/r8/pss2/#g; s#/opt/wcp/#$W
 printf '#!/bin/sh\necho "$*" >> %s/wcpbind-calls\nexit 0\n' "$W" > $W/r8/opt/wcp/plugin/wcpbind
 # run.sh replaced by a marker so the line's effect is visible without its 5-minute card search
 printf 'echo ran > %s/runsh-ran\n' "$W" > $W/r8/opt/wcp/run.sh
-t0=$(date +%s); env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; t1=$(date +%s); sleep 2
+t0=$(date +%s); env -i PATH=$W/mstub:$BBPATH R=$W/r8 $SH $W/lines.sh; t1=$(date +%s); sleep 2
 check "no marker: lines return at once" '[ $((t1-t0)) -le 1 ]'
 check "no marker: wcpbind not run, nothing in /tmp/wcp" '[ ! -f $W/wcpbind-calls ] && [ ! -e $W/r8/tmp/wcp ]'
 check "no marker: run.sh line ran (in the background)" '[ -f $W/runsh-ran ]'
 mkdir -p $W/r8/pss2/wcp; echo x > $W/r8/pss2/wcp/bind-next-boot
-env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 3
+rm -f $W/mount-calls; env -i PATH=$W/mstub:$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 3
 check "marker: deleted, wcpbind on + status run" '[ ! -e $W/r8/pss2/wcp/bind-next-boot ] && [ "$(cat $W/wcpbind-calls | tr "\n" " ")" = "on status " ]'
 check "marker: test boot noted in RAM" '[ -f $W/r8/tmp/wcp/marker-consumed ]'
-rm -f $W/wcpbind-calls; env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
+check "marker: our RAM disk mounted at /tmp/wcp first, once, on an empty folder" '[ "$(cat $W/mount-calls)" = "tmpfs $W/r8/tmp/wcp empty=yes" ] && grep -q "^wcp $W/r8/tmp/wcp tmpfs " $W/r8/proc/mounts'
+rm -f $W/wcpbind-calls; env -i PATH=$W/mstub:$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
 check "next boot: marker gone, wcpbind not run again" '[ ! -f $W/wcpbind-calls ]'
-cat $W/r8/proc/sys/kernel/random/boot_id > $W/r8/pss2/wcp/bind-next-boot; rm -rf $W/r8/tmp/wcp
-env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
-check "marker from this same boot (shutdown run of launch.sh): kept, no bind" '[ -f $W/r8/pss2/wcp/bind-next-boot ] && [ ! -f $W/wcpbind-calls ] && [ ! -e $W/r8/tmp/wcp ]'
+cat $W/r8/proc/sys/kernel/random/boot_id > $W/r8/pss2/wcp/bind-next-boot; rm -rf $W/r8/tmp/wcp $W/r8/proc/mounts $W/mount-calls
+env -i PATH=$W/mstub:$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
+check "marker from this same boot (shutdown run of launch.sh): kept, no bind, nothing mounted" '[ -f $W/r8/pss2/wcp/bind-next-boot ] && [ ! -f $W/wcpbind-calls ] && [ ! -e $W/r8/tmp/wcp ] && [ ! -f $W/mount-calls ]'
 echo x > $W/r8/pss2/wcp/bind-next-boot; echo "300.00 1.00" > $W/r8/proc/uptime
-env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
+env -i PATH=$W/mstub:$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
 check "started 300 s after power-on: marker kept, no bind" '[ -f $W/r8/pss2/wcp/bind-next-boot ] && [ ! -f $W/wcpbind-calls ]'
 
 echo "== boot.sh watchdog and marker that cannot be deleted"
@@ -190,13 +216,24 @@ mkdir -p $W/r9/pss2/wcp/bind-next-boot/x; rm -f $W/wcpbind-calls
 printf '#!/bin/sh\necho "$*" >> %s/wcpbind-calls\n' "$W" > $W/r9/opt/wcp/plugin/wcpbind
 run $W/r9 $W/r9/opt/wcp/boot.sh
 check "marker cannot be deleted: no bind, logged" '[ ! -f $W/wcpbind-calls ] && grep -q "could not be deleted" $W/r9/tmp/wcp/boot.log'
+echo "== the RAM disk at /tmp/wcp: order, and what happens without it"
+rbd() { rm -rf $W/rb; newroot $W/rb ""; wfiles $W/rb; mkdir -p $W/rb/pss2/wcp; echo x > $W/rb/pss2/wcp/bind-next-boot; rm -f $W/wcpbind-calls $W/mount-calls
+        printf '#!/bin/sh\necho "$1 $([ -f %s/rb/proc/mounts ] && grep -c " tmpfs " %s/rb/proc/mounts)" >> %s/wcpbind-calls\n' "$W" "$W" "$W" > $W/rb/opt/wcp/plugin/wcpbind; }
+rbd; run $W/rb $W/rb/opt/wcp/boot.sh
+check "boot.sh: the RAM disk is mounted before wcpbind runs and before anything is written there" '[ "$(cat $W/mount-calls)" = "tmpfs $W/rb/tmp/wcp empty=yes" ] && [ "$(head -n 1 $W/wcpbind-calls)" = "on 1" ] && [ -f $W/rb/tmp/wcp/marker-consumed ]'
+run $W/rb $W/rb/opt/wcp/boot.sh; echo x > $W/rb/pss2/wcp/bind-next-boot; run $W/rb $W/rb/opt/wcp/boot.sh
+check "... already mounted: not mounted a second time" '[ "$(grep -c "" $W/mount-calls)" = 1 ]'
+rbd; : > $W/no-mount; run $W/rb $W/rb/opt/wcp/boot.sh; rm -f $W/no-mount
+check "mount does nothing (exit 0, no RAM disk): no bind, nothing left in the radio's /tmp, marker still consumed (one try only)" '[ ! -f $W/wcpbind-calls ] && [ -z "$(ls -A $W/rb/tmp)" ] && [ ! -e $W/rb/pss2/wcp/bind-next-boot ]'
+rbd; mkdir -p $W/rb/tmp/wcp; echo x > $W/rb/tmp/wcp/somefile; run $W/rb $W/rb/opt/wcp/boot.sh WAIT=1
+check "/tmp/wcp there already with a file, not a RAM disk: never mounted over, no bind, the file untouched" '[ ! -f $W/mount-calls ] && [ ! -f $W/wcpbind-calls ] && [ "$(cat $W/rb/tmp/wcp/somefile)" = x ] && [ "$(ls $W/rb/tmp/wcp)" = somefile ]'
 
 echo "== run.sh gate (sleep, insmod, mount, reboot, dmesg are stubs here)"
 newroot $W/ra ""; wfiles $W/ra
 mkdir -p $W/ra/card $W/ra/sys/class/net $W/ra/sys/bus/usb/devices $W/ra/opt/lib
 echo "rootfs / rootfs rw 0 0" > $W/ra/proc/mounts
 rs() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
-newboot() { rm -rf $W/ra/tmp/*; echo "$1" > $W/ra/proc/sys/kernel/random/boot_id; echo "20.00 1.00" > $W/ra/proc/uptime; rm -f $W/stub-calls $W/wcpbind-calls; }
+newboot() { rm -rf $W/ra/tmp/*; sed -i '/ tmpfs /d' $W/ra/proc/mounts; echo "$1" > $W/ra/proc/sys/kernel/random/boot_id; echo "20.00 1.00" > $W/ra/proc/uptime; rm -f $W/stub-calls $W/wcpbind-calls; }
 printf '#!/bin/sh\necho "$*" >> %s/wcpbind-calls\n' "$W" > $W/ra/opt/wcp/plugin/wcpbind
 newboot b1; rs
 check "no card: nothing written, no marker, no restart, nothing in /tmp" '[ -z "$(ls $W/ra/card)" ] && [ ! -e $W/ra/pss2/wcp ] && [ ! -f $W/stub-calls ] && [ -z "$(ls $W/ra/tmp)" ]'
@@ -206,12 +243,12 @@ check "card without wcp-test: nothing written" '[ -z "$(ls $W/ra/card)" ] && [ !
 echo "mypassword1" > $W/ra/card/wcp-test
 rs
 check "boot 1: wcp-test -> wcp-test.armed, marker = this boot's id" '[ ! -f $W/ra/card/wcp-test ] && [ -f $W/ra/card/wcp-test.armed ] && [ "$(cat $W/ra/pss2/wcp/bind-next-boot)" = b1 ]'
-check "boot 1: radio restarted once, nothing loaded" '[ "$(grep -c reboot $W/stub-calls)" = 1 ] && ! grep -q insmod $W/stub-calls'
+check "boot 1: radio restarted once, nothing loaded, nothing unpacked; only the lock in our RAM disk, the radio's /tmp holds nothing else" '[ "$(grep -c reboot $W/stub-calls)" = 1 ] && ! grep -q insmod $W/stub-calls && [ "$(ls -A $W/ra/tmp)" = wcp ] && [ "$(ls -A $W/ra/tmp/wcp)" = run.lock ] && grep -q "^wcp $W/ra/tmp/wcp tmpfs " $W/ra/proc/mounts'
 rm -f $W/stub-calls
 run $W/ra $W/ra/opt/wcp/boot.sh; rs
-rm -rf $W/ra/tmp/*; run $W/ra $W/ra/opt/wcp/boot.sh; rs
+rm -rf $W/ra/tmp/*; sed -i '/ tmpfs /d' $W/ra/proc/mounts; run $W/ra $W/ra/opt/wcp/boot.sh; rs
 check "boot 1 shutdown (launch.sh runs again, also with an empty /tmp): marker kept, trigger stays armed, nothing runs" '[ -f $W/ra/pss2/wcp/bind-next-boot ] && [ -f $W/ra/card/wcp-test.armed ] && [ ! -f $W/ra/card/wcp-test.failed ] && [ ! -f $W/stub-calls ] && [ ! -f $W/wcpbind-calls ]'
-newboot b2
+newboot b2; rm -f $W/mount-calls
 echo "... WCPDEV-WRAPPER-1 /tmp/wcp/stock/libCarPlayPlatformDevice.so ..." > $W/ra/opt/lib/libCarPlayPlatformDevice.so
 run $W/ra $W/ra/opt/wcp/boot.sh
 check "boot 2: boot.sh consumed the marker and bound" '[ ! -e $W/ra/pss2/wcp/bind-next-boot ] && [ -f $W/ra/tmp/wcp/marker-consumed ] && grep -q "^on" $W/wcpbind-calls'
@@ -219,6 +256,9 @@ rs
 check "boot 2: wcp-test.armed -> wcp-test.used, translator mode, no restart" '[ -f $W/ra/card/wcp-test.used ] && [ ! -f $W/ra/card/wcp-test.armed ] && grep -q "boot 2 (test), mode translator, plug-in in place: yes" $W/ra/card/wcp-result.txt && grep -q insmod $W/stub-calls && ! grep -q reboot $W/stub-calls'
 check "boot 2: steps logged on the card (no dongle here)" 'grep -q "no wlan0" $W/ra/card/wcp-result.txt && grep -q "== i2c" $W/ra/card/wcp-result.txt'
 check "boot 2: boot log copied to the card" '[ -s $W/ra/card/wcp-boot.txt ]'
+check "boot 2: the real archive unpacked into the RAM disk by the package's own busybox, every file checked, logged with the time; removed again at the end" 'grep -qE "^== programs unpacked into RAM \($W/ra/tmp/wcp/bin\): 17 files, all checked, in [0-9]+ ms" $W/ra/card/wcp-result.txt && [ ! -e $W/ra/tmp/wcp/bin ] && grep -q "^== RAM: radio.s /tmp" $W/ra/card/wcp-result.txt'
+check "boot 2: the modules are loaded from the RAM disk, after the unpacking; mounted once (by boot.sh), on an empty folder" 'grep -q "insmod $W/ra/tmp/wcp/bin/8821cu.ko" $W/stub-calls && [ "$(grep -c "" $W/mount-calls)" = 1 ] && grep -q "empty=yes" $W/mount-calls && [ "$(grep -n -m1 "programs unpacked" $W/ra/card/wcp-result.txt | cut -d: -f1)" -lt "$(grep -n -m1 "loading arc4" $W/ra/card/wcp-result.txt | cut -d: -f1)" ]'
+check "boot 2: the radio's own /tmp holds only our mount point and one link (/tmp/run/wcp -> our RAM disk)" '[ "$(ls -A $W/ra/tmp | tr "\n" " ")" = "run wcp " ] && [ "$(ls -A $W/ra/tmp/run)" = wcp ] && [ -L $W/ra/tmp/run/wcp ] && [ "$(readlink $W/ra/tmp/run/wcp)" = "$W/ra/tmp/wcp/run" ]'
 : > $W/ra/card/wcp-result.txt; rm -f $W/stub-calls; echo "1300.00 1.00" > $W/ra/proc/uptime; rs
 check "boot 2 shutdown (late start): nothing runs" '[ ! -s $W/ra/card/wcp-result.txt ] && [ ! -f $W/stub-calls ]'
 newboot b3; rs
@@ -236,18 +276,61 @@ rm -rf $W/ra/pss2/wcp; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; rm -f 
 rm -rf $W/ra/tmp/*; rm -f $W/stub-calls; rs
 check "no boot id: no marker, no restart" '! grep -q reboot $W/stub-calls 2>/dev/null && [ ! -e $W/ra/pss2/wcp/bind-next-boot ]'
 
+echo "== run.sh: the archive at the start of the test boot (damaged, cannot be unpacked, no RAM disk)"
+nothing() { ! grep -q insmod $W/stub-calls 2>/dev/null && [ ! -e $W/ra/tmp/wcp/bin ] && [ ! -f $W/ra/card/wcp-load.txt ] && ! pgrep -f "$W/ra/tmp/wcp/bin/" >/dev/null && [ -f $W/ra/card/wcp-test.used ] && ! grep -q "load log started" $W/ra/card/wcp-result.txt; }
+tboot() { rm -f $W/ra/card/*; rm -rf $W/ra/pss2/wcp; echo pw > $W/ra/card/wcp-test; newboot d1; rs NOREBOOT=1; newboot d2; run $W/ra $W/ra/opt/wcp/boot.sh; rm -f $W/stub-calls; rs "$@"; }
+echo "... WCPDEV-WRAPPER-1 /tmp/wcp/stock/libCarPlayPlatformDevice.so ..." > $W/ra/opt/lib/libCarPlayPlatformDevice.so
+cp $W/ra/opt/wcp/programs.tar.xz $W/arch.real
+printf X | dd of=$W/ra/opt/wcp/programs.tar.xz bs=1 seek=100000 conv=notrunc 2>/dev/null; tboot
+check "archive damaged on flash (one byte): logged, nothing unpacked, nothing loaded or started, trigger used up" 'grep -q "programs NOT unpacked: .*programs.tar.xz is missing or damaged" $W/ra/card/wcp-result.txt && grep -q "== DONE" $W/ra/card/wcp-result.txt && nothing'
+rm $W/ra/opt/wcp/programs.tar.xz; tboot
+check "archive missing: the same" 'grep -q "programs NOT unpacked: .*missing or damaged" $W/ra/card/wcp-result.txt && nothing'
+cp $W/arch.real $W/ra/opt/wcp/programs.tar.xz
+# unpacking itself fails (hash right): a busybox whose tar stops half-way with status 1
+mkdir -p $W/bbarm; cp $W/ra/opt/wcp/busybox $W/bbarm/busybox      # (busybox only acts as an applet runner under its own name)
+printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; rm -f "$5/wcpd"; echo "tar: short read" >&2; exit 1; fi\nexec %s "$@"\n' "$PWD/$BBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
+tboot
+check "unpacking fails at run time (tar status 1): logged with tar's message, the half-unpacked folder removed, nothing runs" 'grep -q "programs NOT unpacked: unpacking failed: tar: short read" $W/ra/card/wcp-result.txt && grep -q "== DONE" $W/ra/card/wcp-result.txt && nothing'
+printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; r=$?; echo x >> "$5/hostapd"; exit $r; fi\nexec %s "$@"\n' "$PWD/$BBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
+tboot
+check "a file comes out of the archive changed (tar status 0): caught by the manifest inside the archive, nothing runs" 'grep -q "programs NOT unpacked: hostapd came out of the archive damaged" $W/ra/card/wcp-result.txt && nothing'
+cp $W/bbarm/busybox $W/ra/opt/wcp/busybox
+rm -f $W/ra/card/*; rm -rf $W/ra/pss2/wcp; echo pw > $W/ra/card/wcp-test; newboot e1; : > $W/no-mount; rs NOREBOOT=1; rm -f $W/no-mount
+check "boot 1 without a RAM disk (mount does nothing): not armed, no restart, said so on the card, trigger -> wcp-test.failed, nothing in /tmp" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -f $W/ra/card/wcp-test ] && [ ! -e $W/ra/pss2/wcp/bind-next-boot ] && grep -q "RAM disk could not be mounted at /tmp/wcp" $W/ra/card/wcp-result.txt && ! grep -qE "reboot|insmod" $W/stub-calls && [ -z "$(ls -A $W/ra/tmp)" ]'
+rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot e2; rs NOREBOOT=1; newboot e3; : > $W/no-mount; run $W/ra $W/ra/opt/wcp/boot.sh; rm -f $W/stub-calls; rs; rm -f $W/no-mount
+check "test boot without a RAM disk: no bind, nothing unpacked or loaded, said so on the card, trigger -> wcp-test.failed" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -f $W/ra/card/wcp-test.armed ] && grep -q "RAM disk could not be mounted" $W/ra/card/wcp-result.txt && ! grep -q insmod $W/stub-calls && [ -z "$(ls -A $W/ra/tmp)" ]'
+# free RAM (MemFree + Cached) below 24 + 64 MiB = 90112 KiB: nothing mounted, bound, unpacked or started
+rbd; mem $W/rb 50000 40111; run $W/rb $W/rb/opt/wcp/boot.sh
+check "boot.sh with too little free RAM (90111 KiB): no RAM disk, no bind, nothing in /tmp" '[ ! -f $W/mount-calls ] && [ ! -f $W/wcpbind-calls ] && [ -z "$(ls -A $W/rb/tmp)" ]'
+rbd; mem $W/rb 50000 40112; run $W/rb $W/rb/opt/wcp/boot.sh
+check "boot.sh with just enough (90112 KiB): RAM disk and bind as usual" '[ -f $W/mount-calls ] && grep -q "^on" $W/wcpbind-calls'
+rm -f $W/ra/card/*; rm -rf $W/ra/pss2/wcp; echo pw > $W/ra/card/wcp-test; newboot g1; mem $W/ra 50000 30000; rm -f $W/mount-calls; rs NOREBOOT=1
+check "boot 1 with too little free RAM: not armed, no RAM disk, both numbers on the card, trigger -> wcp-test.failed" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -e $W/ra/pss2/wcp/bind-next-boot ] && grep -q "too little free RAM: 80000 KiB (MemFree + Cached), needed 90112 KiB" $W/ra/card/wcp-result.txt && [ ! -f $W/mount-calls ] && [ -z "$(ls -A $W/ra/tmp)" ] && ! grep -qE "reboot|insmod" $W/stub-calls'
+mem $W/ra 600000 100000
+rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot g2; rs NOREBOOT=1; newboot g3; run $W/ra $W/ra/opt/wcp/boot.sh; rm -f $W/stub-calls; mem $W/ra 50000 30000; rs
+check "test boot, RAM short by the time run.sh unpacks: logged with the number, nothing unpacked, nothing loaded or started" 'grep -q "free RAM before unpacking: 80000 KiB" $W/ra/card/wcp-result.txt && grep -q "programs NOT unpacked: too little free RAM" $W/ra/card/wcp-result.txt && grep -q "== DONE" $W/ra/card/wcp-result.txt && nothing'
+rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot g4; rm $W/ra/proc/meminfo; rs NOREBOOT=1
+check "free RAM unreadable (no /proc/meminfo): counts as too little, nothing started" '[ -f $W/ra/card/wcp-test.failed ] && grep -q "too little free RAM: 0 KiB" $W/ra/card/wcp-result.txt && [ -z "$(ls -A $W/ra/tmp)" ]'
+mem $W/ra 600000 100000
+tboot
+check "enough RAM: the free RAM is logged before and after the unpacking" 'grep -q "^== free RAM before unpacking: 700000 KiB (MemFree + Cached; at least 90112 needed)" $W/ra/card/wcp-result.txt && grep -q "^== free RAM after unpacking: 700000 KiB" $W/ra/card/wcp-result.txt && grep -q "programs unpacked into RAM" $W/ra/card/wcp-result.txt'
+echo "== the archive with the package's own busybox (the real ARM binary under user-mode emulation)"
+mkdir -p $W/realbin; t0=$(date +%s); $W/ra/opt/wcp/busybox tar -xJf $W/ra/opt/wcp/programs.tar.xz -C $W/realbin; urc=$?; t1=$(date +%s)
+check "our busybox unpacks programs.tar.xz (status 0, $((t1-t0)) s here), every file as its manifest says, the programs executable" '[ $urc = 0 ] && (cd $W/realbin && sha256sum -c --status MANIFEST.sha256) && [ "$(ls $W/realbin | grep -c "")" = 18 ] && [ -x $W/realbin/wcpd ] && [ -x $W/realbin/hostapd ]'
+check "the archive is what busybox's small decoder takes: xz, CRC32 check, one LZMA2 filter, 8 MiB dictionary" 'xz -lvv $W/ra/opt/wcp/programs.tar.xz | grep -q "CRC32" && xz -lvv $W/ra/opt/wcp/programs.tar.xz | grep -q -- "--lzma2=dict=8MiB" && ! xz -lvv $W/ra/opt/wcp/programs.tar.xz | grep -qi "arm\|x86\|delta"'
+check "on flash only: scripts, busybox, plug-in, the archive, the manifest (no program outside the archive)" '[ "$(tar -tf $PS | grep "[^/]$" | sort | tr "\n" " ")" = "wcp/MANIFEST.sha256 wcp/boot.sh wcp/busybox wcp/plugin/plugin.conf wcp/plugin/wcpbind wcp/plugin/wcpdev.so wcp/programs.tar.xz wcp/run.sh " ]'
 echo "== the package's own wcpd --load-log (the real ARM binary under user-mode emulation; it reads this machine's /proc)"
 rm -f $W/load-real.log
-$W/ra/opt/wcp/wcpd --load-log $W/load-real.log > $W/load-real.out 2>&1 &
+$W/realbin/wcpd --load-log $W/load-real.log > $W/load-real.out 2>&1 &
 LP=$!
 sleep 12; t0=$(date +%s); kill $LP
 i=0; while kill -0 $LP 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 wait $LP; lrc=$?; t1=$(date +%s)
 LR=$W/load-real.log
-check "load log: start block: cpuinfo, meminfo, mounts, free space of / /opt /pss1 /pss2 /tmp, process list with RSS" 'grep -q "^== wcpd load log, pid " $LR && grep -q "^== cpuinfo: [0-9]* processor(s), .*BogoMIPS" $LR && grep -q "^== meminfo$" $LR && grep -q "^  MemTotal:" $LR && grep -q "^== mounts$" $LR && [ "$(grep -cE "^  /(opt|pss1|pss2|tmp)? ([0-9]+ [0-9]+ [0-9]+|-)$" $LR)" = 5 ] && grep -qE "^== processes: [0-9]+ \(zombies not listed\), RSS together [0-9]+ kB" $LR && grep -qE "^  [0-9]+ [0-9]+ [A-Za-z] [0-9]+ [0-9]+ wcpd$" $LR && grep -q "^== samples$" $LR'
-check "load log: after 12 s exactly one line: uptime, cpu with usr/sys/io/irq/sirq, procs, load, tasks, memory, top" '[ "$(grep -c "^load " $LR)" = 1 ] && grep -qE "^load up=[0-9.]+ cpu=[0-9.]+% usr=[0-9.]+ sys=[0-9.]+ io=[0-9.]+ irq=[0-9.]+ sirq=[0-9.]+ procs=[0-9.]+% load=[0-9.]+,[0-9.]+,[0-9.]+ tasks=[0-9]+/[0-9]+ mem_kB total=[0-9]+ free=[0-9]+ buf=[0-9]+ cached=[0-9]+( swapfree=[0-9]+/[0-9]+)? top=(-|[^ ]+)$" $LR'
-check "load log: TERM -> end line and summary (cpu and procs min/avg/max, memory, busiest processes), exit 0 within 2 s, nothing on stdout" '[ "$lrc" = 0 ] && [ $((t1-t0)) -le 2 ] && grep -q "^== end (stop signal)$" $LR && grep -q "^summary samples=1 over " $LR && grep -qE "^summary cpu min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -qE "^summary procs \(all processes together\) min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -q "^summary mem free_kB min/avg/max=" $LR && grep -q "^summary busiest processes over the log" $LR && [ ! -s $W/load-real.out ]'
-check "the package's wcpd carries the audio decoders (FFmpeg aac_fixed, libopus)" 'grep -q "FFmpeg libavcodec %u.%u.%u aac_fixed" $W/ra/opt/wcp/wcpd && grep -q "libopus 1\." $W/ra/opt/wcp/wcpd'
+check "load log: start block: cpuinfo, meminfo, mounts, free space of / /opt /pss1 /pss2 /tmp /tmp/wcp, process list with RSS" 'grep -q "^== wcpd load log, pid " $LR && grep -q "^== cpuinfo: [0-9]* processor(s), .*BogoMIPS" $LR && grep -q "^== meminfo$" $LR && grep -q "^  MemTotal:" $LR && grep -q "^== mounts$" $LR && [ "$(grep -cE "^  /(opt|pss1|pss2|tmp|tmp/wcp)? ([0-9]+ [0-9]+ [0-9]+|-)$" $LR)" = 6 ] && grep -qE "^== processes: [0-9]+ \(zombies not listed\), RSS together [0-9]+ kB" $LR && grep -qE "^  [0-9]+ [0-9]+ [A-Za-z] [0-9]+ [0-9]+ wcpd$" $LR && grep -q "^== samples$" $LR'
+check "load log: after 12 s exactly one line: uptime, cpu with usr/sys/io/irq/sirq, procs, load, tasks, memory, wcpram, tmp, top" '[ "$(grep -c "^load " $LR)" = 1 ] && grep -qE "^load up=[0-9.]+ cpu=[0-9.]+% usr=[0-9.]+ sys=[0-9.]+ io=[0-9.]+ irq=[0-9.]+ sirq=[0-9.]+ procs=[0-9.]+% load=[0-9.]+,[0-9.]+,[0-9.]+ tasks=[0-9]+/[0-9]+ mem_kB total=[0-9]+ free=[0-9]+ buf=[0-9]+ cached=[0-9]+( swapfree=[0-9]+/[0-9]+)? wcpram=(-|[0-9]+k/[0-9]+k) tmp=(-|[0-9]+k/[0-9]+k) top=(-|[^ ]+)$" $LR'
+check "load log: TERM -> end line and summary (cpu and procs min/avg/max, memory, wcpram and tmp max, busiest processes), exit 0 within 2 s, nothing on stdout" '[ "$lrc" = 0 ] && [ $((t1-t0)) -le 2 ] && grep -q "^== end (stop signal)$" $LR && grep -q "^summary samples=1 over " $LR && grep -qE "^summary cpu min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -qE "^summary procs \(all processes together\) min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -q "^summary mem free_kB min/avg/max=" $LR && grep -qE "^summary wcpram max=([0-9]+k of [0-9]+k|-) " $LR && grep -qE "^summary tmp max=([0-9]+k of [0-9]+k|-) " $LR && grep -q "^summary busiest processes over the log" $LR && [ ! -s $W/load-real.out ]'
+check "the package's wcpd carries the audio decoders (FFmpeg aac_fixed, libopus)" 'grep -q "FFmpeg libavcodec %u.%u.%u aac_fixed" $W/realbin/wcpd && grep -q "libopus 1\." $W/realbin/wcpd'
 
 echo "== run.sh: Wi-Fi password and stopping wcpd (TERM, up to 12 s, then KILL)"
 mkdir -p $W/ra/dev $W/ra/sys/class/bluetooth/hci0 $W/stubs2
@@ -261,6 +344,12 @@ testboot() { # $1 = trigger file text; boot 1 arms, boot 2 runs the test
 echo "... WCPDEV-WRAPPER-1 /tmp/wcp/stock/libCarPlayPlatformDevice.so ..." > $W/ra/opt/lib/libCarPlayPlatformDevice.so
 # wcpd stand-ins: TERM ends it (as wcpd's clean stop does) or is ignored; --hci-down and --power-watch (run.sh's
 # standby watcher, copying $W/power-in into the power file) as the real one is called
+# from here on the programs are small stand-ins (see repack above): every file of the real archive, as an empty
+# module/firmware file or a script that does nothing
+mkdir -p $W/ra/xsrc
+for f in $(ls $W/realbin); do
+    case "$f" in MANIFEST.sha256) ;; *.ko|*.bin) : > $W/ra/xsrc/$f ;; *) printf '#!%s sh\nexit 0\n' "$PWD/$BBX" > $W/ra/xsrc/$f ;; esac
+done
 mkw() { # $1 = obey|ignore (TERM)
     { printf '#!%s sh\n' "$PWD/$BBX"
       printf '[ "$1" = --mfi-test ] && exit 0\n'
@@ -269,8 +358,8 @@ mkw() { # $1 = obey|ignore (TERM)
       printf 'if [ "$1" = --load-log ]; then echo "loadlog $2" >> %s/load-calls; echo "stand-in load log" > "$2"; trap "echo summary-stand-in >> $2; echo loadterm >> %s/load-calls; exit 0" TERM; while :; do sleep 0.2; done; fi\n' "$W" "$W"
       printf 'echo "start $*" >> %s/wcpd-calls\n' "$W"
       [ "$1" = obey ] && printf 'trap "echo term >> %s/wcpd-calls; exit 0" TERM\n' "$W" || printf 'trap "echo term >> %s/wcpd-calls" TERM\n' "$W"
-      printf 'while :; do sleep 1; done\n'; } > $W/ra/opt/wcp/wcpd
-    chmod +x $W/ra/opt/wcp/wcpd
+      printf 'while :; do sleep 1; done\n'; } > $W/ra/xsrc/wcpd
+    repack $W/ra
 }
 mkw obey
 t0=$(date +%s); testboot "mypassword1"; t1=$(date +%s)
@@ -288,17 +377,17 @@ ln -sf /dev/urandom $W/ra/dev/urandom
 # a wcpd stand-in that ignores TERM: killed after 12 s
 mkw ignore
 t0=$(date +%s); testboot "mypassword1"; t1=$(date +%s)
-check "wcpd ignores TERM: killed after 12 s, logged, nothing left running" 'grep -q "did not stop within 12 s: killed" $W/ra/card/wcp-result.txt && [ $((t1-t0)) -ge 12 ] && [ $((t1-t0)) -le 20 ] && ! pgrep -f "$W/ra/opt/wcp/wcpd" >/dev/null'
+check "wcpd ignores TERM: killed after 12 s, logged, nothing left running" 'grep -q "did not stop within 12 s: killed" $W/ra/card/wcp-result.txt && [ $((t1-t0)) -ge 12 ] && [ $((t1-t0)) -le 20 ] && ! pgrep -f "$W/ra/tmp/wcp/bin/wcpd" >/dev/null'
 
 echo "== run.sh: SSH (keys only, on the access point's address) and the standby grace time (sleep is real here)"
 # stand-ins: wcpd (mkw above), hostapd, the package busybox's ifconfig/route/udhcpd, and dropbearmulti (records how
 # it is started; TERM ends it)
 mkw obey
-printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" > $W/ra/opt/wcp/hostapd
+printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" > $W/ra/xsrc/hostapd
 cp $W/ra/opt/wcp/busybox $W/bb-real 2>/dev/null
 printf '#!%s sh\ncase "$1" in ifconfig|route) echo "$*" >> %s/net-calls ;; udhcpd) echo "udhcpd" >> %s/net-calls; trap "exit 0" TERM; while :; do sleep 1; done ;; *) exec %s "$@" ;; esac\n' "$PWD/$BBX" "$W" "$W" "$PWD/$BBX" > $W/ra/opt/wcp/busybox
-printf '#!%s sh\nif [ "$1" = dropbearkey ]; then echo "key $*" >> %s/db-calls; case "$2" in -t) echo HOSTKEY > "$5" ;; -y) echo "Public key portion is:"; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST root@radio"; echo "Fingerprint: SHA256:testfingerprint" ;; esac; exit 0; fi\necho "dropbear $*" >> %s/db-calls\ntrap "echo dbterm >> %s/db-calls; exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" "$W" "$W" > $W/ra/opt/wcp/dropbearmulti
-chmod +x $W/ra/opt/wcp/hostapd $W/ra/opt/wcp/busybox $W/ra/opt/wcp/dropbearmulti
+printf '#!%s sh\nif [ "$1" = dropbearkey ]; then echo "key $*" >> %s/db-calls; case "$2" in -t) echo HOSTKEY > "$5" ;; -y) echo "Public key portion is:"; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST root@radio"; echo "Fingerprint: SHA256:testfingerprint" ;; esac; exit 0; fi\necho "dropbear $*" >> %s/db-calls\ntrap "echo dbterm >> %s/db-calls; exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" "$W" "$W" > $W/ra/xsrc/dropbearmulti
+chmod +x $W/ra/opt/wcp/busybox; repack $W/ra
 mkdir -p $W/ra/sys/class/net/wlan0
 ED='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAjY+kEWfS6uAR3sBJKIXGkX5ZNIvEzngqc4sJm//rFG me@laptop'
 EC='ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEru+RbAr3YsxMUqUlN3d3hikIffkuHADejCAtnQq2wAHlaTNowlPtD+Ax33kqj9kBFtGgtqRt9u+8r5ZnRWc+0='
@@ -316,7 +405,7 @@ tb() { # $1 = trigger text; then extra settings for the test boot. Card files ar
     newboot c1; rs2 NOREBOOT=1; newboot c2; run $W/ra $W/ra/opt/wcp/boot.sh; rs2 "$@"
     [ -n "${BGJ:-}" ] && wait; BGJ=
 }
-left() { pgrep -f "$W/ra/opt/wcp/(wcpd|dropbearmulti|hostapd|busybox)" >/dev/null; }
+left() { pgrep -f "$W/ra/(opt/wcp|tmp/wcp/bin)/(wcpd|dropbearmulti|hostapd|busybox)" >/dev/null; }
 before() { [ "$(grep -n -m1 "$1" $R1 | cut -d: -f1)" -lt "$(grep -n -m1 "$2" $R1 | cut -d: -f1)" ] 2>/dev/null; }
 R1=$W/ra/card/wcp-result.txt
 AK=$W/ra/pss2/wcp/ssh/authorized_keys
@@ -329,7 +418,7 @@ check "SSH: key folder 700, authorized_keys 600, host key made once with dropbea
 check "SSH: the host key fingerprint is on the card" 'grep -q "Fingerprint: SHA256:testfingerprint" $R1 && grep -q "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST" $R1'
 check "SSH: dropbear on 192.168.43.1:22 only, keys from /pss2/wcp/ssh, no forwarding to the radio's network, 3 tries; after the access point" '[ "$(grep "^dropbear " $W/db-calls)" = "dropbear dropbear -F -E -j -k -T 3 -p 192.168.43.1:22 -r $W/ra/pss2/wcp/ssh/host_ed25519 -D $W/ra/pss2/wcp/ssh -P $W/ra/tmp/wcp/dropbear.pid" ] && grep -n "" $R1 | grep -q "access point up" && [ "$(grep -n "access point up" $R1 | cut -d: -f1)" -lt "$(grep -n "SSH: listening" $R1 | cut -d: -f1)" ]'
 check "SSH: stopped at the end with the rest, logged, nothing left running" 'grep -q "^dbterm$" $W/db-calls && grep -q "SSH: stopped (end of the test)" $R1 && ! left'
-check "standby watcher started (wcpd --power-watch with wcp-vmf), translator told the power file, stopped at the end" 'grep -q "^watch $W/ra/tmp/wcp/power $W/ra/opt/wcp/wcp-vmf$" $W/wcpd-calls && grep -q "^WCP_POWER_FILE=$W/ra/tmp/wcp/power$" $W/ra/tmp/run/wcp/ap.env && grep -q "standby watcher stopped (last state: awake)" $R1'
+check "standby watcher started (wcpd --power-watch with wcp-vmf), translator told the power file, stopped at the end" 'grep -q "^watch $W/ra/tmp/wcp/power $W/ra/tmp/wcp/bin/wcp-vmf$" $W/wcpd-calls && grep -q "^WCP_POWER_FILE=$W/ra/tmp/wcp/power$" $W/ra/tmp/run/wcp/ap.env && grep -q "standby watcher stopped (last state: awake)" $R1'
 check "end of the test: Bluetooth switched off" 'grep -q "^hci-down hci0$" $W/wcpd-calls && grep -q "bluetooth: hci0 down" $R1'
 check "load log: started once in the test boot with /tmp/wcp/load.log, before the modules and the dongle steps" '[ "$(grep -c "^loadlog " $W/load-calls)" = 1 ] && grep -q "^loadlog $W/ra/tmp/wcp/load.log$" $W/load-calls && before "load log started (pid" "== i2c" && before "load log started (pid" "loading arc4"'
 check "load log: stopped with TERM after the end of the test (wcpd stopped first), its summary on the card as wcp-load.txt" 'grep -q "^loadterm$" $W/load-calls && before "end of the test" "load log stopped (summary" && before "wcpd stopped after" "load log stopped (summary" && [ "$(cat $W/ra/card/wcp-load.txt)" = "$(printf "stand-in load log\nsummary-stand-in")" ] && ! left'
@@ -658,14 +747,14 @@ a=$(sum $W/f1/opt/launch.sh); b=$(sum $W/f1/opt/stdplus.ini); fullrun $W/f1
 check "full install twice: launch.sh and stdplus.ini unchanged" '[ "$(sum $W/f1/opt/launch.sh)" = "$a" ] && [ "$(sum $W/f1/opt/stdplus.ini)" = "$b" ]'
 fullroot $W/f2 1; fullrun $W/f2
 check "radio's script fails (status 1): our steps skipped, launch.sh and stdplus.ini as the update file has them, status 1 passed on" '[ -f $W/f2/stock-ran ] && [ "$(cat $W/f2.rc)" = 1 ] && cmp -s $W/f2/opt/launch.sh $W/launch.orig && cmp -s $W/f2/opt/stdplus.ini $W/f/ini.full && [ ! -e $W/f2/opt/wcp/launch.sh.orig ] && pssok $W/f2'
-badstick 'printf x >> wcpd'; fullroot $W/f3 0; stick $W/f3 $W/bad.tar; fullrun $W/f3
+badstick 'printf x >> programs.tar.xz'; fullroot $W/f3 0; stick $W/f3 $W/bad.tar; fullrun $W/f3
 check "a damaged file of ours: nothing of ours in /opt, no line of ours, mark plain 5614 (AP_VER still put back)" '[ ! -e $W/f3/opt/wcp ] && [ "$(grep -c /opt/wcp/ $W/f3/opt/launch.sh)" = 0 ] && grep -q "^CUSTM_PQ=5614.$" $W/f3/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" $W/f3/opt/stdplus.ini && pssok $W/f3'
 fullroot $W/f4 0; cp $W/ini.orig $W/f4/pss1/stdplus.ini; (cd $W/f4 && find pss1 pss2 -type f | grep -v "^pss1/stdplus.ini$" | sort | xargs md5sum) > $W/f4.pss.md5; fullrun $W/f4
 check "/pss1/stdplus.ini still there (the updater could not delete it): only its CUSTM lines change" '[ "$(diff $W/ini.orig $W/f4/pss1/stdplus.ini | grep -c "^[<>]")" = 4 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" $W/f4/pss1/stdplus.ini && pssok $W/f4'
 fullroot $W/f5 0; tar -xOf "$FW" script/after_app_update.sh | sed "s#/pss2/#$W/f5/pss2/#g; s#/race/#$W/f5/race/#g" > $W/f5/script/after_app_update.stock.sh
 mkdir -p $W/f5/race/database; tar -xOf "$FW" script/before_app_update.sh | sed "s#/opt/gresfiles/#$W/f5/opt/gresfiles/#; s#of=/dev/mtdblock5#of=$W/f5/logo#; s#/sysupdate/system/script/logo.bin#/dev/null#" > $W/f5/before.sh
 mkdir -p $W/f5/opt/gresfiles; env -i PATH=$W/stubs:$BBPATH $SH $W/f5/before.sh > /dev/null 2>&1; fullrun $W/f5
-check "the radio's own scripts (paths moved into the test root): /opt/gresfiles and /pss2/app_data emptied, /opt/wcp and /pss2/wcp kept, our steps after them" '[ ! -e $W/f5/opt/gresfiles ] && [ -z "$(ls $W/f5/pss2/app_data)" ] && [ -f $W/f5/pss2/wcp/keep ] && [ -f $W/f5/opt/wcp/wcpd ] && [ "$(grep -c /opt/wcp/ $W/f5/opt/launch.sh)" = 2 ] && grep -q "status 0" $W/f5.out'
+check "the radio's own scripts (paths moved into the test root): /opt/gresfiles and /pss2/app_data emptied, /opt/wcp and /pss2/wcp kept, our steps after them" '[ ! -e $W/f5/opt/gresfiles ] && [ -z "$(ls $W/f5/pss2/app_data)" ] && [ -f $W/f5/pss2/wcp/keep ] && [ -f $W/f5/opt/wcp/programs.tar.xz ] && [ "$(grep -c /opt/wcp/ $W/f5/opt/launch.sh)" = 2 ] && grep -q "status 0" $W/f5.out'
 mkdir -p $W/f1/pss2/wcp; cp -p $W/f1/opt/stdplus.ini $W/f1/pss1/stdplus.ini   # rcS's copy at the next start
 run $W/f1 $W/remove.sh
 check "WCPREMOVE after WCPFULL: launch.sh = the update file's, byte for byte; /opt/wcp and /pss2/wcp gone" 'cmp -s $W/f1/opt/launch.sh $W/launch.orig && [ ! -e $W/f1/opt/wcp ] && [ ! -e $W/f1/pss2/wcp ]'
@@ -679,12 +768,12 @@ fullroot $W/f7 0; mkdir -p $W/f7/sysupdate/mntPoint/sub; mv $W/f7/sysupdate/mntP
 check "package in a folder of the stick (the updater looks two levels deep): found and installed" '[ "$(grep -c /opt/wcp/ $W/f7/opt/launch.sh)" = 2 ] && [ -f $W/f7/sysupdate/mntPoint/sub/wcp-install.txt ]'
 fullroot $W/f8 0; rm -rf $W/f8/sysupdate; fullrun $W/f8
 check "no stick at all: nothing of ours, launch.sh the update file's, mark 5614, AP_VER back" '[ ! -e $W/f8/opt/wcp ] && cmp -s $W/f8/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/f8/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" $W/f8/opt/stdplus.ini && grep -q "NOT installed: no package" $W/f8.out'
-fullroot $W/f9 0; tar -xf $PS -C $W/f9/opt wcp; printf x >> $W/f9/opt/wcp/wcpd; echo old > $W/f9/opt/wcp/old-file; badstick 'rm rtk-btfw'; stick $W/f9 $W/bad.tar; fullrun $W/f9
+fullroot $W/f9 0; tar -xf $PS -C $W/f9/opt wcp; printf x >> $W/f9/opt/wcp/programs.tar.xz; echo old > $W/f9/opt/wcp/old-file; badstick 'rm boot.sh'; stick $W/f9 $W/bad.tar; fullrun $W/f9
 check "reflash over an earlier install whose new files are damaged: the old /opt/wcp goes too (no old file counts as ours)" '[ ! -e $W/f9/opt/wcp ] && cmp -s $W/f9/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/f9/opt/stdplus.ini'
 mkdir -p $W/tarfail; printf '#!/bin/sh\ncase " $* " in *" wcp -C "*) %s/bb/tar "$@"; exit 1 ;; esac\nexec %s/bb/tar "$@"\n' $W $W > $W/tarfail/tar; chmod +x $W/tarfail/tar
 fullroot $W/fa 0; env -i PATH=$W/tarfail:$BBPATH R=$W/fa $SH $W/fa/script/after_app_update.sh > $W/fa.out 2>&1
 check "unpacking our files fails half-way (tar status 1): /opt/wcp removed again, launch.sh the update file's, mark 5614" '[ ! -e $W/fa/opt/wcp ] && cmp -s $W/fa/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/fa/opt/stdplus.ini && grep -q "NOT installed: unpacking" $W/fa.out'
-# Too little room: a real small file system (docker run --tmpfs /small:size=64m,exec, see the top), filled so that the
+# Too little room: a real small file system (docker run --tmpfs /small:size=80m,exec, see the top), filled so that the
 # script measures just below or just above what it needs (our busybox also lands on it here, in <root>/tmp).
 need=$(( $(sed -n 's/^PAYLOAD_KB=//p' $W/f/after.sh) + $(sed -n 's/^MARGIN_KB=//p' $W/f/after.sh) ))
 pay=$(sed -n 's/^PAYLOAD_KB=//p' $W/f/after.sh)
@@ -704,10 +793,59 @@ if [ -d /small ] && [ "$(df -P -k /small | awk 'NR==2 {print $2}')" -ge $((need 
     check "... WCPREMOVE afterwards changes nothing (launch.sh, mark 5614)" 'cmp -s /small/r/opt/launch.sh $W/low.launch && grep -q "^CUSTM_PQ=5614.$" /small/r/pss1/stdplus.ini'
     lowroot /small/r 2048
     check "just enough room (2 MiB over): installed, the two lines, mark 5614-WCPF" '[ "$(grep -c /opt/wcp/ /small/r/opt/launch.sh)" = 2 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" /small/r/opt/stdplus.ini && (cd /small/r/opt/wcp && sha256sum -c --status MANIFEST.sha256)'
+    # exactly what the owner's radio had free after a whole 5614 update (15 Dec 2026): 31452 KiB. This root's /tmp and
+    # the script's output are kept off /small, and the stand-in's two note files are there before the filling, so
+    # the number the script reads is exact.
+    rm -rf /small/* $W/xtmp; fullroot /small/r 0; rm -rf /small/r/tmp; mkdir -p $W/xtmp; ln -s $W/xtmp /small/r/tmp
+    echo ran > /small/r/stock-ran; echo 0 > /small/r/stock-saw-lines
+    dd if=/dev/zero of=/small/fill bs=1024 count=$(( $(avail) - 31452 - 64 )) 2>/dev/null
+    i=0; while [ "$(avail)" -gt 31452 ] && [ $i -lt 100 ]; do dd if=/dev/zero of=/small/pad$i bs=1024 count=4 2>/dev/null; i=$((i+1)); done
+    env -i PATH=$BBPATH R=/small/r $SH /small/r/script/after_app_update.sh > $W/exact.out 2>&1
+    check "exactly 31452 KiB free (the owner's radio after a whole 5614 update): installed, the two lines, mark 5614-WCPF, every file whole" 'grep -q "free on the root file system: 31452 KiB; needed: $need KiB" $W/exact.out && [ $need -le 31452 ] && [ "$(grep -c /opt/wcp/ /small/r/opt/launch.sh)" = 2 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" /small/r/opt/stdplus.ini && (cd /small/r/opt/wcp && sha256sum -c --status MANIFEST.sha256)'
+    left=$(avail)
+    check "... our files took $((31452 - left)) KiB there (at most PAYLOAD_KB $pay), $left KiB stay free: at least the 24 MiB kept for the updater" '[ $((31452 - left)) -le $pay ] && [ $left -ge 24576 ]'
+    check "flash budget: our files at most 6 MiB (PAYLOAD_KB $pay)" '[ $pay -le 6144 ]'
     rm -rf /small/*
 else
-    bad "too-little-room checks: no /small of at least $((need + 16384)) KiB (docker run --tmpfs /small:size=64m,exec, see the top)"
+    bad "too-little-room checks: no /small of at least $((need + 16384)) KiB (docker run --tmpfs /small:size=80m,exec, see the top)"
 fi
+echo "== WCPFULL: the read-only system report in wcp-install.txt (every path; never changes the outcome)"
+sysroot() { # $1 = dir, $2 = the radio's script's status: a radio root with the files the report looks at
+    fullroot $1 $2
+    mkdir -p $1/proc $1/bin $1/dev/pts $1/sys/class/ubi/ubi0 $1/sys/class/ubi/ubi0_0 $1/sys/bus/usb/devices/1-1 $1/sysupdate/system
+    echo "Linux version 3.0.35-rehearsal" > $1/proc/version; echo "console=ttymxc0 root=ubi0:rootfs" > $1/proc/cmdline
+    printf 'MemTotal:  1000000 kB\nMemFree:  650000 kB\n' > $1/proc/meminfo; echo "Processor : ARMv7 rehearsal" > $1/proc/cpuinfo
+    echo 'mtd2: 0d000000 00020000 "rootfs"' > $1/proc/mtd; echo "ubi0:rootfs / ubifs rw 0 0" > $1/proc/mounts
+    echo "ubifs 200000 2 - Live 0x7f000000" > $1/proc/modules; echo "33.50 1.00" > $1/proc/uptime
+    echo 1651 > $1/sys/class/ubi/ubi0/total_eraseblocks; echo 12 > $1/sys/class/ubi/ubi0/avail_eraseblocks; echo rootfs > $1/sys/class/ubi/ubi0_0/name
+    echo 1005 > $1/sys/bus/usb/devices/1-1/idVendor; echo b113 > $1/sys/bus/usb/devices/1-1/idProduct; echo 480 > $1/sys/bus/usb/devices/1-1/speed
+    cp $W/ini.orig $1/pss1/stdplus.ini; printf 'BT_VER = TESTSPACED\r\nSECRETKEY = x\r\n' >> $1/pss1/stdplus.ini; printf 'FLAG_UPDATE_HOST' > $1/sysupdate/flag.ini; echo x > $1/sysupdate/system/f
+    : > $1/dev/i2c-2; : > $1/dev/ttyp0; ln -s busybox $1/bin/tar; printf '#!/bin/sh\nprintf "[\\ntar\\nsh\\n"\n' > $1/bin/busybox; chmod +x $1/bin/busybox
+}
+mkdir -p $W/sstub $W/hstub
+printf '#!/bin/sh\ni=0; while [ $i -lt 100 ]; do echo "kernel line $i"; i=$((i+1)); done\n' > $W/sstub/dmesg
+printf '#!/bin/sh\nexec sleep 100\n' > $W/hstub/dmesg; cp $W/hstub/dmesg $W/hstub/date; chmod +x $W/sstub/* $W/hstub/*
+sysrun() { _r=$1; _p=$2; t0=$(date +%s); env -i PATH=$_p:$BBPATH R=$_r $SH $_r/script/after_app_update.sh > $_r.out 2>&1; echo $? > $_r.rc; t1=$(date +%s); N=$_r/sysupdate/mntPoint/wcp-install.txt; }
+isin() { [ "$(grep -c /opt/wcp/ $1/opt/launch.sh)" = 2 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" $1/opt/stdplus.ini && grep -q "^installed: /opt/wcp" $1/sysupdate/mntPoint/wcp-install.txt; }
+sysroot $W/s1 0; sysrun $W/s1 $W/sstub
+check "installed, and the note has the system part after the install lines: times, kernel, memory, CPU, flash layout, mounts, modules" 'isin $W/s1 && [ "$(grep -n "^installed: /opt/wcp" $N | cut -d: -f1)" -lt "$(grep -n "^== system" $N | cut -d: -f1)" ] && grep -q "^uptime: script start 33.50 s, after the radio.s own script (status 0) 33.50 s" $N && grep -q "^uptime at the end: 33.50 s" $N && grep -q "3.0.35-rehearsal" $N && grep -q "root=ubi0:rootfs" $N && grep -q "^MemTotal:  1000000 kB" $N && grep -q "ARMv7 rehearsal" $N && grep -q "^mtd2: 0d000000" $N && grep -q "^ubi0:rootfs / ubifs" $N && grep -q "^ubifs 200000" $N'
+check "... free space of the six folders, UBI numbers, du of /sysupdate/system (backup: not there)" '[ "$(sed -n "/^-- df -k/,/^-- ubi/p" $N | grep -cE "^/(opt|pss1|pss2|tmp|sysupdate)?: ")" = 6 ] && grep -qE "^/opt: .* [0-9]+ +[0-9]+ +[0-9]+ +[0-9]+%" $N && grep -q "^ubi0: total_eraseblocks=1651 avail_eraseblocks=12" $N && grep -q "^ubi0_0: name=rootfs" $N && grep -qE "^[0-9]+[[:space:]]+$W/s1/sysupdate/system$" $N && grep -q "^/sysupdate/backup: not there" $N'
+check "... versions: only the listed stdplus.ini keys (both files), flag.ini and update_info.ini" 'grep -q "^AP_VER=7.4.0.4$" $N && grep -q "^CUSTM_PQ=5614$" $N && grep -q "^VIPAP_VER=" $N && grep -q "^UIMAGE_VER=" $N && ! grep -q "^PACK_TYPE=" $N && [ -z "$(sed -n "/stdplus.ini (listed keys only)/,/flag.ini/p" $N | grep "=" | grep -vE "^(AP_VER|CUSTM_PQ|CUSTM_MQB|UIMAGE_VER|UBOOT_VER|BT_VER|VIPBL_VER|VIPAP_VER|PLAT|BRAND|CANSPEED|PARTSTR|BT|CODINGS|RVC) ?=")" ] && grep -q "^BT_VER = TESTSPACED$" $N && grep -q "^FLAG_UPDATE_HOST$" $N && grep -q "^PACK_NAME=$NAME$" $N'
+check "... tools (path, busybox link, the radio busybox's own list on one line), device nodes (not opened), USB speed, the last 60 kernel lines" 'grep -q "^tar: /bin/tar -> busybox$" $N && grep -q "^xz:$" $N && grep -q "^/bin/busybox --list: \[ tar sh" $N && grep -q "i2c-2$" $N && grep -q "ttyp0$" $N && grep -q "/dev/pts$" $N && grep -q "^1-1: 1005:b113 speed 480" $N && [ "$(grep -c "^kernel line " $N)" = 60 ] && grep -q "^kernel line 99$" $N && grep -q "^-- report done at" $N'
+check "... at most 64 KiB + the install lines; nothing left in /tmp; said to be the owner's file" '[ "$(wc -c < $N)" -le 67000 ] && [ ! -e $W/s1/tmp/wcp-install ] && grep -q "this file is yours" $N'
+cp $W/s1/opt/launch.sh $W/s.launch; cp $W/s1/opt/stdplus.ini $W/s.ini
+sysroot $W/s2 0; sysrun $W/s2 $W/hstub
+check "two commands hang (date, dmesg): each killed after 3 s ($((t1-t0)) s in all), the rest of the report is there, the install is the same" '[ $((t1-t0)) -ge 5 ] && [ $((t1-t0)) -le 12 ] && grep -q "^-- report done at" $N && grep -q "^-- usb" $N && isin $W/s2 && cmp -s $W/s2/opt/launch.sh $W/s.launch && cmp -s $W/s2/opt/stdplus.ini $W/s.ini && ! pgrep -f "sleep 100" > /dev/null'
+sysroot $W/s3 0; rm $W/s3/proc/version; mkfifo $W/s3/proc/version; sysrun $W/s3 $W/sstub
+check "a read that never returns (a pipe in place of /proc/version): the whole report is killed after 10 s ($((t1-t0)) s in all), the install is the same, the note says what it has" '[ $((t1-t0)) -ge 9 ] && [ $((t1-t0)) -le 16 ] && isin $W/s3 && cmp -s $W/s3/opt/launch.sh $W/s.launch && cmp -s $W/s3/opt/stdplus.ini $W/s.ini && grep -q "^uptime: script start" $N && ! grep -q "report done" $N && [ ! -e $W/s3/tmp/wcp-install ]'
+sysroot $W/s4 1; sysrun $W/s4 $W/sstub
+check "the radio's own script fails (status 1): the report is still written, nothing of ours installed, status 1 passed on" '[ "$(cat $W/s4.rc)" = 1 ] && grep -q "ended with status 1: wireless steps skipped" $N && grep -q "^== system" $N && grep -q "(status 1)" $N && grep -q "^-- report done" $N && cmp -s $W/s4/opt/launch.sh $W/launch.orig && cmp -s $W/s4/opt/stdplus.ini $W/f/ini.full && [ ! -e $W/s4/opt/wcp ] && [ ! -e $W/s4/tmp/wcp-install ]'
+sysroot $W/s5 0; badstick 'rm boot.sh'; stick $W/s5 $W/bad.tar; printf 'FLAG_UPDATE_HOST' > $W/s5/sysupdate/flag.ini; sysrun $W/s5 $W/sstub
+check "a damaged package: not installed, and the report is in the note all the same" 'grep -q "^NOT installed" $N && grep -q "^== system" $N && grep -q "^-- report done" $N && [ ! -e $W/s5/opt/wcp ]'
+sysroot $W/s6 0; rm -rf $W/s6/sysupdate/mntPoint/*; sysrun $W/s6 $W/sstub
+check "no package on the stick (so no busybox of ours, no note): the short report runs no command, nothing installed, ends at once" '[ $((t1-t0)) -le 3 ] && grep -q "NOT installed: no package" $W/s6.out && [ ! -e $W/s6/opt/wcp ] && cmp -s $W/s6/opt/launch.sh $W/launch.orig'
+grep -n "sysreport\|lim \|show \|one " $W/f/after.sh | grep -v "^[0-9]*:#" > $W/f/report-lines
+check "the report part writes nothing but its own two files in /tmp/wcp-install (no rm, mv, cp, dd, mount, redirect elsewhere)" '! sed -n "/^sysreport() {/,/^}/p" $W/f/after.sh | grep -qE "(^|[ ;(])(rm|mv|cp|dd|mount|umount|chmod|mkdir|sync|insmod|reboot) " | grep -v "rm -f \"\$T/dm.txt\"" && [ "$(sed -n "/^sysreport() {/,/^}/p" $W/f/after.sh | grep -c ">")" = "$(sed -n "/^sysreport() {/,/^}/p" $W/f/after.sh | grep -c "> \"\$T/dm.txt\"\|->\|2>/dev/null")" ]'
 # The shipped script reads no setting from outside but R (the test root): every other name it uses is set in it.
 grep -v '^ *#' $W/f/after.sh | grep -o '\$[{]*[A-Za-z_][A-Za-z_0-9]*' | sed 's/^\$[{]*//' | sort -u > $W/f/used
 { grep -v '^ *#' $W/f/after.sh | grep -oE '(^|[^A-Za-z_0-9$])[A-Za-z_][A-Za-z_0-9]*=' | sed -E 's/^[^A-Za-z_]//; s/=$//'

@@ -5,10 +5,11 @@
 # 2. Only if it ended with status 0: our files. They are NOT in any folder the updater unpacks (its [file] items opt,
 #    etc, usr, mirrorlink, lib/firmware never touch them): they sit in the package under wcp/, which no step of the
 #    updater names. So the radio's own files are all in place before any byte of ours is written. This script then
-#    a. removes an earlier install's /opt/wcp (the updater has just put the update file's own launch.sh in place, so
+#    a. takes our busybox alone out of the package on the USB stick into /tmp (RAM, about 260 KiB of the radio's 5 MB
+#       /tmp; nothing else of ours is ever put there) and checks its SHA-256: it gives the df and sha256sum this needs
+#       (the radio's own busybox is not known to have them),
+#    b. removes an earlier install's /opt/wcp (the updater has just put the update file's own launch.sh in place, so
 #       nothing starts those files any more),
-#    b. takes our busybox alone out of the package on the USB stick into /tmp (RAM) and checks its SHA-256: it gives
-#       the df and sha256sum this needs (the radio's own busybox is not known to have them),
 #    c. measures the free space of the file system holding /opt (the radio's root file system, also /usr and /lib)
 #       and goes on only if it holds our files plus a margin (below),
 #    d. unpacks wcp/ from the package into /opt/wcp, checks every file against the manifest, and removes /opt/wcp
@@ -25,19 +26,22 @@
 # The updater does not look at this script's exit status; it gets the radio's script's.
 # Every message goes to the updater's console; a short note also goes onto the USB stick (wcp-install.txt, next to
 # the package), so the numbers can be read on a computer afterwards.
+# The note also gets a "== system" part on every path (installed, not installed, the radio's script failed): a
+# read-only look at the radio (memory, flash layout and free space, versions, tools, device nodes, kernel log). It
+# only reads /proc, /sys and a fixed list of stdplus.ini keys, stats device nodes without opening them, has a time
+# limit per command (3 s) and for the whole (10 s), is cut at 64 KiB, and changes nothing about the install.
 # R is only used to test this script off the radio.
 case "$0" in */*) D=${0%/*} ;; *) D=. ;; esac
+read UP0 _r < ${R}/proc/uptime
 /bin/sh "$D/after_app_update.stock.sh"
 ST=$?
+read UP1 _r < ${R}/proc/uptime
 echo "WCPFULL: the radio's after_app_update.sh ended with status $ST"
-if [ "$ST" != 0 ]; then
-    echo "WCPFULL: wireless steps skipped (launch.sh and the version mark left as the update file has them)"
-    sync
-    exit $ST
-fi
 
-# Space: our files take PAYLOAD_KB (every file rounded up to 4 KiB, plus 4 KiB per entry; the radio's UBIFS
-# compresses, so they take less). The root file system must have PAYLOAD_KB + MARGIN_KB free before they go on.
+# Space: our files take PAYLOAD_KB on flash (every file rounded up to 4 KiB, plus 4 KiB per entry): the scripts,
+# busybox, the plug-in and programs.tar.xz, which holds everything else compressed (run.sh unpacks it into RAM for a
+# card test, never onto flash). The root file system must have PAYLOAD_KB + MARGIN_KB free before they go on.
+# Measured on the owner's radio after a whole 5614 update (15 Dec 2026): 31452 KiB free.
 # The margin (24 MiB) is for the updater itself at every later update while our files are there: it copies its own
 # programs and libraries to /sysupdate/backup on this same file system before it unpacks anything (about 15 MiB
 # counted in the emulator's root, plus about 2.7 MiB if the radio's libQtCore is a real file there; the radio's own
@@ -62,12 +66,7 @@ NOTE=
 TBB=$T/wcp/busybox
 tsha() { s=$($TBB sha256sum "$1" 2>/dev/null) && echo "${s%% *}"; }
 
-# a. an earlier install's files out (and anything an interrupted earlier run left)
-rm -rf "$WD" "$T"
-sync
-[ -e "$WD" ] && WHY="could not remove the old /opt/wcp"
-
-# b. the package on the stick: the one the updater was given (PACK_NAME), else any it would take; ours if its
+# a. the package on the stick: the one the updater was given (PACK_NAME), else any it would take; ours if its
 #    wcp/busybox is there and has the SHA-256 built in here
 PN=
 if [ -f ${R}/sysupdate/update_info.ini ]; then
@@ -76,19 +75,111 @@ if [ -f ${R}/sysupdate/update_info.ini ]; then
     done < ${R}/sysupdate/update_info.ini
 fi
 case "$PN" in */*|.|..) PN= ;; esac
-if [ -z "$WHY" ]; then
-    for p in "$M/$PN" "$M"/*/"$PN" "$M"/std_plus_pss-6.5inch*.tar "$M"/*/std_plus_pss-6.5inch*.tar; do
-        [ -f "$p" ] || continue
-        rm -rf "$T"
-        mkdir -p "$T/wcp" || break
-        tar -xvf "$p" wcp/busybox -C "$T" > /dev/null 2>&1
-        [ -f "$TBB" ] || continue
-        chmod 755 "$TBB"
-        [ "$(tsha "$TBB")" = "$BB_SHA" ] && { PKG=$p; break; }
-    done
-    [ -n "$PKG" ] || WHY="no package with our files found under /sysupdate/mntPoint (or its busybox is damaged)"
-fi
+rm -rf "$T"
+for p in "$M/$PN" "$M"/*/"$PN" "$M"/std_plus_pss-6.5inch*.tar "$M"/*/std_plus_pss-6.5inch*.tar; do
+    [ -f "$p" ] || continue
+    rm -rf "$T"
+    mkdir -p "$T/wcp" || break
+    tar -xvf "$p" wcp/busybox -C "$T" > /dev/null 2>&1
+    [ -f "$TBB" ] || continue
+    chmod 755 "$TBB"
+    [ "$(tsha "$TBB")" = "$BB_SHA" ] && { PKG=$p; break; }
+done
+[ -n "$PKG" ] || { WHY="no package with our files found under /sysupdate/mntPoint (or its busybox is damaged)"; rm -rf "$T"; }
 [ -z "$PKG" ] || say "package $PKG"
+
+# The "== system" part of the note (see the top). Read-only. With our checked busybox each command runs under its
+# "timeout" (3 s, KILL); without it (no package found) only the parts the shell reads itself are collected. The whole
+# runs in the background and is killed after 10 s; what it wrote until then is kept (64 KiB at most).
+lim() { "$TBB" timeout -s KILL 3 "$@" 2>&1; }
+show() { [ -r "$1" ] && { echo "-- $1"; while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "${l%"$CR"}"; done < "$1"; }; }
+one() { l=; [ -r "$1" ] && read -r l < "$1" 2>/dev/null; printf '%s' "$l"; }
+sysreport() {
+    read u _r < ${R}/proc/uptime
+    echo "uptime: script start $UP0 s, after the radio's own script (status $ST) $UP1 s, report $u s"
+    echo "date: $(lim date)"
+    for f in version cmdline meminfo cpuinfo mtd mounts modules; do show ${R}/proc/$f; done
+    echo "-- df -k"
+    for d in / /opt /pss1 /pss2 /tmp /sysupdate; do echo "$d: $(lim "$TBB" df -P -k ${R}$d | "$TBB" tail -n 1)"; done
+    echo "-- ubi"
+    for d in ${R}/sys/class/ubi/ubi*; do
+        [ -d "$d" ] || continue
+        o="${d##*/}:"
+        for k in name type data_bytes reserved_ebs usable_eb_size volumes_count total_eraseblocks avail_eraseblocks eraseblock_size \
+                 reserved_for_bad bad_peb_count max_ec min_io_size mtd_num; do
+            [ -r "$d/$k" ] && o="$o $k=$(one "$d/$k")"
+        done
+        echo "$o"
+    done
+    echo "-- du -sk"
+    for d in /sysupdate/system /sysupdate/backup; do [ -e ${R}$d ] && echo "$(lim "$TBB" du -sk ${R}$d | "$TBB" tail -n 1)" || echo "$d: not there"; done
+    for f in /opt/stdplus.ini /pss1/stdplus.ini; do
+        [ -r ${R}$f ] || { echo "-- $f: not there"; continue; }
+        echo "-- $f (listed keys only)"
+        while IFS= read -r l || [ -n "$l" ]; do
+            l=${l%"$CR"}
+            k=${l%%[ =]*}                      # the key (the radio writes "KEY=value" and "KEY = value")
+            case "$l" in '['*']') k=AP_VER ;; *=*) ;; *) k= ;; esac
+            case "$k" in
+                AP_VER|CUSTM_PQ|CUSTM_MQB|UIMAGE_VER|UBOOT_VER|BT_VER|VIPBL_VER|VIPAP_VER|PLAT|BRAND|CANSPEED|PARTSTR|BT|CODINGS|RVC) printf '%s\n' "$l" ;;
+            esac
+        done < ${R}$f
+    done
+    show ${R}/sysupdate/flag.ini; show ${R}/sysupdate/update_info.ini
+    echo "-- tools"
+    for t in tar xz unxz gunzip gzip sha256sum md5sum timeout sleep reboot mount umount df du dd find awk sed head tail busybox; do
+        o="$t:"
+        for d in /bin /sbin /usr/bin /usr/sbin; do
+            if [ -L ${R}$d/$t ]; then o="$o $d/$t -> $(lim "$TBB" readlink ${R}$d/$t)"; elif [ -e ${R}$d/$t ]; then o="$o $d/$t"; fi
+        done
+        echo "$o"
+    done
+    for b in /bin/busybox /sbin/busybox /usr/bin/busybox; do
+        [ -x ${R}$b ] && [ ! -L ${R}$b ] && { echo "$b --list: $(lim ${R}$b --list < /dev/null | "$TBB" head -c 3000 | "$TBB" tr '\n' ' ')"; break; }
+    done
+    echo "-- devices (names and types only; nothing is opened)"
+    lim "$TBB" ls -ld ${R}/dev/i2c-2 ${R}/dev/ttymxc4 ${R}/dev/ptmx ${R}/dev/pts ${R}/dev/ptyp* ${R}/dev/ttyp* ${R}/dev/mtd* ${R}/dev/ubi* | "$TBB" head -c 6000
+    echo "-- usb"
+    for d in ${R}/sys/bus/usb/devices/*; do
+        [ -r "$d/idVendor" ] && echo "${d##*/}: $(one "$d/idVendor"):$(one "$d/idProduct") speed $(one "$d/speed") $(one "$d/product")"
+    done
+    echo "-- dmesg (last 60 lines)"
+    lim dmesg > "$T/dm.txt"; "$TBB" tail -n 60 "$T/dm.txt"; rm -f "$T/dm.txt"
+    read u _r < ${R}/proc/uptime
+    echo "-- report done at $u s"
+}
+SYS=
+if [ -n "$PKG" ]; then
+    ( sysreport ) > "$T/sys.txt" 2>&1 &
+    RP=$!
+    ( sleep 10; kill -9 $RP 2>/dev/null ) > /dev/null 2>&1 &
+    RW=$!
+    wait $RP 2>/dev/null
+    kill $RW 2>/dev/null
+    SYS=$("$TBB" head -c 65536 "$T/sys.txt" 2>/dev/null)
+    rm -f "$T/sys.txt" "$T/dm.txt"
+else
+    # no busybox of ours: only what the shell reads by itself (no command that could hang)
+    SYS="uptime: script start $UP0 s, after the radio's own script (status $ST) $UP1 s
+(no checked busybox: short report)
+$(for f in version cmdline meminfo mtd mounts; do show ${R}/proc/$f; done 2>&1)"
+fi
+note() { # the note on the stick (best effort: a read-only or full stick changes nothing)
+    read UP2 _r < ${R}/proc/uptime
+    [ -z "$PKG" ] || { printf '%s== system (read-only report; this file is yours: it names your radio, do not post it publicly)\n%s\nuptime at the end: %s s\n' "$NOTE" "$SYS" "$UP2" > "${PKG%/*}/wcp-install.txt"; } 2>/dev/null
+}
+if [ "$ST" != 0 ]; then
+    say "the radio's after_app_update.sh ended with status $ST: wireless steps skipped (launch.sh and the version mark left as the update file has them)"
+    note
+    rm -rf "$T"
+    sync
+    exit $ST
+fi
+
+# b. an earlier install's files out (whatever happens next: nothing starts them any more)
+rm -rf "$WD"
+sync
+[ -e "$WD" ] && WHY="could not remove the old /opt/wcp"
 
 # c. free space on the file system that holds /opt (1 KiB blocks, "Available" column)
 if [ -z "$WHY" ]; then
@@ -145,8 +236,7 @@ else
     [ -n "$WHY" ] || WHY="the install steps did not confirm the files"
     say "NOT installed: $WHY. The radio stays a plain 5614 (version mark 5614, launch.sh the update file's own)."
 fi
-# the note on the stick (best effort: a read-only or full stick changes nothing)
-[ -z "$PKG" ] || { printf '%s' "$NOTE" > "${PKG%/*}/wcp-install.txt"; } 2>/dev/null
+note
 # Version mark (System information): CUSTM_PQ/MQB 5614 -> 5614-WCPF (plain 5614 if our files are not installed, see
 # VERIFIED above; pwr_agent reads them into 10-byte fields, so 9 characters at most), and AP_VER back from the
 # package's 7.4.0.4 (a different version, so the updater's menu accepts the package) to the radio's 7.4.0.3. Only

@@ -161,6 +161,10 @@ passm() {   # manual step 3c: same start as pass E, then a shell on the console 
         # wrapper over it before anything loads it. Log: /tmp/wcp/devplugin.log
         $B cp /opt/phase3/stock-device.so "$PLUG"
         mkdir -p /tmp/wcp
+        # as boot.sh does on the radio: our own RAM disk there, before anything of ours is written to it (only when
+        # the layer holds the package's compressed programs; the emulator's /bin/mount shim ignores /tmp mounts)
+        [ -f /opt/wcp/programs.tar.xz ] && ! $B grep -q " /tmp/wcp tmpfs " /proc/mounts && [ -z "$(ls -A /tmp/wcp)" ] &&
+            /bin/busybox mount -t tmpfs -o size=24m,mode=0755 wcp /tmp/wcp && echo "P3 M: RAM disk mounted at /tmp/wcp"
         echo "P3 M: /sys/bus/usb/devices: $($B ls /sys/bus/usb/devices 2>&1 | $B tr '\n' ' ')"
         echo "P3 M: /sys/class/net: $($B ls /sys/class/net | $B tr '\n' ' ')"
         /opt/wcp/plugin/wcpbind on 2>&1 | $B sed 's/^/P3 M wcpbind: /'

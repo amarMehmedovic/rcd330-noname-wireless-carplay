@@ -198,6 +198,9 @@ firmware cache with any test layer, `update-state.tar` and `update-stick.img`.)
 
 ## When the dongle arrives (to check, not yet known)
 
+The one-command kit for this is `scripts/desk-test.sh` (owner steps: `docs/WCPFULL-STEPS.md` "Desk test first"); the
+steps below are the manual way.
+
 1. Plug it into the Mac. Find its IDs: `system_profiler SPUSBHostDataType` (RTL8821CU is usually `0bda:c820`
    or `0bda:c821`). Some of these dongles first show up as a small CD-ROM (driver disk, `0bda:1a2b`) and
    need a "mode switch". If macOS mounts a disk from it, eject that first.

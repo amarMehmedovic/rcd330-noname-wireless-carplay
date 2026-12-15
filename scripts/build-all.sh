@@ -8,7 +8,7 @@
 # intermediate WCPTEST8; WCPREMOVE; WCPPHONES + WCPPHONESREMOVE); flash/ gets WCPFULL, WCPREMOVE, WCPPHONES(REMOVE).
 # Stages can be run on their own: scripts/build-all.sh sysroot|radio|kernel|driver|userland|dropbear|wcpd|codecs|
 # wcpd_audio|radioparts|wcpui|package. The packages ship wcpd-audio (wcpd with the translator's audio decoders, stages
-# codecs + wcpd_audio) as /opt/wcp/wcpd; the plain wcpd (stage wcpd) is kept for tests.
+# codecs + wcpd_audio) as wcpd inside /opt/wcp/programs.tar.xz; the plain wcpd (stage wcpd) is kept for tests.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=$ROOT/build
@@ -157,7 +157,7 @@ stage_wcpd() {
 }
 
 # ---- audio decoders for the translator (docs/audio-format-research.md §9). In the default run since 15 Dec 2026:
-# the packages ship wcpd-audio as /opt/wcp/wcpd (without wcp-audio.txt on the card it behaves like the plain wcpd).
+# the packages ship wcpd-audio as wcpd inside /opt/wcp/programs.tar.xz (without wcp-audio.txt on the card it behaves like the plain wcpd).
 # Rebuilding only the decoder wcpd and the packages: scripts/build-all.sh codecs wcpd_audio package
 # Source offer (LGPL/BSD): the exact tarballs (fetch-deps.sh codecs, sha256 pinned there) and the configure lines
 # below are what goes into the package; THIRD-PARTY.md "Audio decoders" repeats them.
@@ -197,9 +197,9 @@ stage_codecs() {
 
 # wcpd with the decoders (cargo feature `codecs`, linked against build/codecs/arm) -> build/out/wcpd-audio, plus the
 # host tests with the feature. Its own target folder; build/out/wcpd (stage wcpd, the plain build for tests) is untouched.
-# package/build.py ships build/out/wcpd-audio as /opt/wcp/wcpd.
+# package/build.py ships build/out/wcpd-audio as wcpd inside /opt/wcp/programs.tar.xz.
 stage_wcpd_audio() {
-    log "wcpd with the audio decoders -> $OUT/wcpd-audio (shipped as /opt/wcp/wcpd)"
+    log "wcpd with the audio decoders -> $OUT/wcpd-audio (shipped as wcpd inside /opt/wcp/programs.tar.xz)"
     cd "$ROOT/wcpd"
     export RUSTC_BOOTSTRAP=1 RUSTC=/usr/lib/rust-1.91/bin/rustc CARGO_TARGET_DIR="$B/wcpd-audio-target"
     export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABI_LINKER="$MUSL"

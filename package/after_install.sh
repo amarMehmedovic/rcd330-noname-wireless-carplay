@@ -11,8 +11,7 @@ O=${R}/opt/wcp/launch.sh.orig
 BB=${R}/opt/wcp/busybox
 L1='[ -f /pss2/wcp/bind-next-boot ] && [ -f /opt/wcp/boot.sh ] && /bin/sh /opt/wcp/boot.sh </dev/null >/dev/null 2>&1 &'
 L2='[ -f /opt/wcp/run.sh ] && /bin/sh /opt/wcp/run.sh </dev/null >/dev/null 2>&1 &'
-chmod 755 ${R}/opt/wcp/run.sh ${R}/opt/wcp/boot.sh ${R}/opt/wcp/busybox ${R}/opt/wcp/hostapd ${R}/opt/wcp/wcpd \
-    ${R}/opt/wcp/rtk-btfw ${R}/opt/wcp/wcp-eject ${R}/opt/wcp/wcp-vmf ${R}/opt/wcp/plugin/wcpbind
+chmod 755 ${R}/opt/wcp/run.sh ${R}/opt/wcp/boot.sh ${R}/opt/wcp/busybox ${R}/opt/wcp/plugin/wcpbind
 # Every file must be whole before launch.sh points at any of them: a full /opt can leave one short, and a short
 # wcpdev.so bound at boot would stop CarPlay altogether (carplay_App needs that file). build.py lists every file of
 # opt/wcp with its SHA-256 in MANIFEST.sha256 and writes the manifest's own SHA-256 and line count into this script.

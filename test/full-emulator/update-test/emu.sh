@@ -38,6 +38,9 @@
 #                                  boot of a wireless card test, up to its restart.
 #   UT_CARDTEST=2 emu.sh layer installed --native   the same for the test boot (boot 2): card with wcp-test.armed,
 #                                  wcp-ssh-key.pub, wcp-standby.txt (UT_STANDBY s), and the one-boot marker in /pss2/wcp.
+#   UT_CARDTEST=2 UT_CARDDIR=/native-cache/<dir> ...  boot 2 with exactly the card files in that folder of the native
+#                                  cache (scripts/desk-test.sh); UT_CARDKB=<KiB> card size (default 2048);
+#                                  UT_STATE=<file> another state file of the native cache than update-state.tar
 #   emu.sh run [--stick] --native  RCD330_MEM=1536 scripts/native-console/boot.sh [--usb <native cache>/update-stick.img]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -61,7 +64,12 @@ if [ "${NATIVE:-0}" = 1 ] && [ -z "${NATIVE_CACHE:-}" ]; then   # Mac side
         N=$(basename "${3:?package name, e.g. std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar}")
         S=; [ "$STATEFLAG" = 0 ] || S=/native-cache/update-state.tar
         native_in_docker test/full-emulator/update-test/emu.sh layer "$2" "/work/build/packages/$N" $S ;;
-    "layer installed") native_in_docker test/full-emulator/update-test/emu.sh layer installed /native-cache/update-state.tar ;;
+    "layer installed")
+        # UT_STATE=<file name in the native cache>: another state than update-state.tar (the desk kit's desk-state.tar)
+        ST=${UT_STATE:-update-state.tar}
+        case "$ST" in ''|*/*|*[!A-Za-z0-9._-]*) echo "UT_STATE: a file name in $NATIVE_HOST_CACHE" >&2; exit 1 ;; esac
+        [ -f "$NATIVE_HOST_CACHE/$ST" ] || { echo "no $NATIVE_HOST_CACHE/$ST" >&2; exit 1; }
+        native_in_docker test/full-emulator/update-test/emu.sh layer installed "/native-cache/$ST" ;;
     "state "*)
         N=$(basename "${2:?package name}")
         if [ "$STATEFLAG" = 1 ]; then
@@ -188,8 +196,17 @@ layer)
             grep -q '/test/uisock-standin' "$O/layer/etc/rc.d/rcS" || { echo "rcS: launch.sh line not found" >&2; exit 1; }
         fi
         if [ "${UT_CARDTEST:-0}" = 1 ] || [ "${UT_CARDTEST:-0}" = 2 ]; then   # emulator-only stand-ins for a wireless card test: a card, and reboot
-            mkfs.vfat -C "$O/layer/test/card.img" 2048 >/dev/null
-            if [ "$UT_CARDTEST" = 1 ]; then   # boot 1: wcp-test
+            # UT_CARDKB: card size in KiB (default 2048; the RAM disk it is copied to must be at least as big)
+            case "${UT_CARDKB:-2048}" in *[!0-9]*|'') echo "UT_CARDKB: KiB" >&2; exit 1 ;; esac
+            mkfs.vfat -C "$O/layer/test/card.img" "${UT_CARDKB:-2048}" >/dev/null
+            if [ "$UT_CARDTEST" = 2 ] && [ -n "${UT_CARDDIR:-}" ]; then
+                # boot 2 with a card made elsewhere (scripts/desk-test.sh): exactly the files in UT_CARDDIR, nothing
+                # of the default test card (no fixed password line, no test key), plus the one-boot marker
+                [ -f "$UT_CARDDIR/wcp-test.armed" ] || { echo "UT_CARDDIR: no wcp-test.armed in $UT_CARDDIR" >&2; exit 1; }
+                for f in "$UT_CARDDIR"/*; do mcopy -i "$O/layer/test/card.img" "$f" ::/; done
+                mkdir -p "$O/layer/pss2/wcp"; echo "emulator-previous-boot" > "$O/layer/pss2/wcp/bind-next-boot"
+                echo "card from $UT_CARDDIR: $(mdir -i "$O/layer/test/card.img" -b ::/ | tr '\n' ' ')"
+            elif [ "$UT_CARDTEST" = 1 ]; then   # boot 1: wcp-test
                 echo "emulator card test" > "$O/wcp-test"; mcopy -i "$O/layer/test/card.img" "$O/wcp-test" ::/wcp-test
             else   # boot 2 (the test boot): what boot 1 leaves (wcp-test.armed, the marker with another boot's id), plus
                    # an SSH key (a test-only public key) and a short standby grace time (UT_STANDBY s, default 20)
@@ -200,6 +217,16 @@ layer)
                 mkdir -p "$O/layer/pss2/wcp"; echo "emulator-previous-boot" > "$O/layer/pss2/wcp/bind-next-boot"
             fi
             install -m 755 "$HERE/cardtest-card.sh" "$O/layer/test/card.sh"
+            # The emulator's own /bin/mount (a shim of upstream's init) silently ignores every mount under /tmp (exit
+            # 0, nothing mounted). The wireless scripts mount their RAM disk at /tmp/wcp and, rightly, run nothing
+            # when it is not in /proc/mounts (seen natively, 15 Dec 2026: trigger -> wcp-test.failed). For the card
+            # test only that one mount is passed to the real mount; everything else goes to the shim as before.
+            [ -f "$C/stage/bin/mount" ] && head -n 1 "$C/stage/bin/mount" | grep -q '^#!/bin/sh' || { echo "no shell shim at $C/stage/bin/mount" >&2; exit 1; }
+            mkdir -p "$O/layer/bin"
+            { printf '#!/bin/sh\n# EMULATOR ONLY (emu.sh UT_CARDTEST): the RAM disk of the wireless card test is really mounted\n'
+              printf 'case " $* " in *" -t tmpfs "*" /tmp/wcp ") exec /bin/busybox mount "$@" ;; esac\n'
+              tail -n +2 "$C/stage/bin/mount"; } > "$O/layer/bin/mount"
+            chmod 755 "$O/layer/bin/mount"
             mkdir -p "$O/layer/sbin"
             install -m 755 "$HERE/cardtest-reboot.sh" "$O/layer/sbin/reboot"
             install -m 755 "$HERE/cardtest-reboot.sh" "$O/layer/test/bin/reboot"

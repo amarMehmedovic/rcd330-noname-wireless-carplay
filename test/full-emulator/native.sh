@@ -53,7 +53,7 @@ native_in_docker() {
     vol_emu=; [ "$NATIVE_VOLEMU" = emulator ] || vol_emu="type=volume,src=rcd330-build,dst=/work/build/emulator,volume-subpath=$NATIVE_VOLEMU"
     docker run --rm -v "$ROOT":/work -v rcd330-build:/work/build ${vol_emu:+--mount "$vol_emu"} -v "$NATIVE_HOST_CACHE":/native-cache -w /work \
         ${re_ph:+-v "$re_ph":/re-phones:ro} ${re_ut:+-v "$re_ut":/re-update-test:ro} ${re_hs:+-v "$re_hs":/re-hmi-screen:ro} ${re_p3:+-v "$re_p3":/re-phase3:ro} \
-        -e NATIVE_CACHE=/native-cache -e P3_PASSES -e P3_DEVPLUG -e WCPUI_VARIANT -e WCPUI_SEED -e WCPUI_NOSOCK -e WCPUI_PHONES -e WCPUI_P3 -e WCPUI_BADICON -e UT_WCPUI -e UT_CARDTEST -e UT_STANDBY -e UT_OPTFS rcd330-build "$@"
+        -e NATIVE_CACHE=/native-cache -e P3_PASSES -e P3_DEVPLUG -e WCPUI_VARIANT -e WCPUI_SEED -e WCPUI_NOSOCK -e WCPUI_PHONES -e WCPUI_P3 -e WCPUI_BADICON -e UT_WCPUI -e UT_CARDTEST -e UT_STANDBY -e UT_OPTFS -e UT_CARDDIR -e UT_CARDKB rcd330-build "$@"
     touch "$NATIVE_HOST_CACHE/rootfs.cpio.gz"   # newer than every staging dependency, seen from the Mac
     ls -l "$NATIVE_HOST_CACHE/rootfs.base.cpio.gz" "$NATIVE_HOST_CACHE/rootfs.cpio.gz"
 }

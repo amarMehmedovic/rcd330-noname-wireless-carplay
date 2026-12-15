@@ -57,7 +57,8 @@ files change:
   `after_app_update.stock.sh`). If that script fails, the wrapper stops there. If it succeeds, the wrapper:
   1. checks that the radio has room for our files (below);
   2. copies our files from the USB stick into `/opt/wcp` and checks every one against its checksum
-     (`MANIFEST.sha256`);
+     (`MANIFEST.sha256`). They are small now: two scripts, a tool box (`busybox`), the CarPlay plug-in, and **one
+     compressed archive** (`programs.tar.xz`) that holds all our programs;
   3. adds the two `launch.sh` lines (only if every file arrived whole);
   4. sets the version mark and changes the version back to 7.4.0.3.
 
@@ -66,11 +67,27 @@ puts **all of the radio's own files in place first**; our files come only afterw
 
 ### If the radio has too little room
 
-The radio's programs and ours share one storage area (about 208 MiB, the radio's own files take most of it; how much
-is free on your radio is not known). Our files need about 8 MiB. The wrapper only copies them if at least
-**32 MiB** are free after the radio's own files are in place: our 8 MiB plus 24 MiB kept spare, because the radio's
-updater needs roughly 15–18 MiB there for its own safety copy at every later update (WCPREMOVE, WCPPHONES, a
-reflash), and the radio's real numbers are not known.
+The radio's programs and ours share one storage area (about 208 MiB; the radio's own files take most of it).
+
+**What your radio told us (first flash, 15 Dec 2026):** after the whole update it had **31452 KiB (30.7 MiB) free**.
+The package of that day needed 32472 KiB (7.9 MiB of files + 24 MiB kept spare), so it was 1 MiB short and, as
+designed, installed nothing of ours. The radio stayed a normal 5614.
+
+**What changed:** our programs are now stored **compressed** on the radio. On the radio's storage our files take
+**2.7 MiB** instead of 7.9. The wrapper copies them if at least **27304 KiB (26.7 MiB)** are free: our 2.7 MiB plus
+the same 24 MiB kept spare (the radio's updater needs roughly 15–18 MiB there for its own safety copy at every
+later update: WCPREMOVE, WCPPHONES, a reflash). Your radio's 30.7 MiB is 4 MiB more than that.
+
+The programs are only unpacked when a card test starts, and **into memory (RAM), never onto the storage**:
+- The radio's own small memory disk (`/tmp`, 5 MB, shared with the radio's programs) is left alone. Our test makes
+  its **own** memory disk (`/tmp/wcp`, at most 24 MiB) for the unpacked programs and the logs.
+- Before that it checks the free memory. Below 88 MiB free it does nothing at all (the card's `wcp-test` becomes
+  `wcp-test.failed`, `wcp-result.txt` says why). The emulator shows about 650 MiB free; your radio's real number
+  will be in the logs.
+- It checks the archive's checksum, unpacks it, then checks every unpacked file (1.4 seconds in the emulator;
+  expect 4–9 seconds on the radio, which is slower). If anything is
+  wrong, nothing of ours runs and `wcp-result.txt` says why.
+- At the end of the test the unpacked programs are deleted again. After a restart nothing is left in memory.
 
 **If the radio has too little room, our part simply isn't installed.** Nothing of ours is left behind, the start
 script stays the radio's own, and System information then shows **5614**: the radio keeps the stock 5614 software from your
@@ -78,8 +95,16 @@ update file, only our part is missing. The same happens if the wrapper cannot fi
 of ours arrived damaged. What this changes: our files no longer take room while the updater copies the radio's own
 files. (Tested in the emulator only.)
 
-The wrapper writes a short note, `wcp-install.txt`, onto the USB stick next to the package: how much room the radio
-had, how much was needed, and whether our part went on. Please keep that file and send it along.
+The wrapper writes a note, `wcp-install.txt`, onto the USB stick next to the package: how much room the radio
+had, how much was needed, and whether our part went on.
+
+New: below that, a part named **"== system"**. It is a look at your radio that answers open questions (how much
+memory it has, how its storage is laid out, which versions and tools it has, how long the update took). It is
+**read-only**: it only reads status files, lists a few device names without opening them, and has a time limit
+(10 seconds in all). It is written whether or not our part was installed, and it cannot change the result.
+
+**Please send `wcp-install.txt` to Claude, and do not post it publicly:** it names your radio (part number, versions).
+It is your file and never goes into the repository.
 
 The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update. It prints the file's checksum and
 warns loudly if it is not the file this project was tested with.
@@ -148,6 +173,10 @@ After WCPFULL (inferred from the version check; not tried from the menu):
   - **without the dongle** (a load-measuring drive, see "Load log"): cable CarPlay is part of what you measure, and
     it goes through the wrapper. If cable CarPlay does not start or behaves oddly, unplug the cable, note what you
     saw, and switch the radio off and on: the next start is stock again.
+- **New, never run on the car: the programs run from memory.** The test unpacks them into its own memory disk
+  (see "If the radio has too little room"). If the radio cannot make that disk, has too little free memory, or the
+  archive is damaged, the test stops before starting anything, and `wcp-result.txt` says why. Unpacking and
+  checking took 1.4 s in the emulator; expect 4–9 s on the radio.
 - **Wireless may be refused on your car with nothing broken.** If the radio always has its wired-CarPlay network
   (`usb0`), our parts treat the car as "cable connected" and stay out of the way. The trip then gives logs only,
   and the logs show it.
@@ -157,6 +186,40 @@ After WCPFULL (inferred from the version check; not tried from the menu):
   the phone has gone. If the radio still shows an odd CarPlay state, the next restart clears it.
 - If the Phones button (WCPPHONES) was installed, a WCPFULL flash resets `launch.sh`, so the button is off
   afterwards (inferred, not tested). Flash WCPPHONES again if you want it.
+
+## Desk test first (dongle in the Mac, no car, nothing flashed)
+
+When the dongle arrives, plug it into the Mac (with Docker Desktop running) and run, in the project folder:
+
+    scripts/desk-test.sh --dry-run     # shows which USB device it would use; changes nothing
+    scripts/desk-test.sh               # the test: about 2 min to start, ends by itself after 20 min, or Ctrl-C
+
+It passes **only** the dongle (an ID our Wi-Fi driver lists; never your USB stick, nothing else) into the emulated
+radio, which runs WCPFULL's wireless files as a card test. The screen shows a check list (driver, `wlan0`/`hci0`, Wi-Fi
+access point and its password, Bluetooth name, pairing, iAP2 steps, Wi-Fi join, AirPlay requests) and what to do on the
+iPhone. Ctrl-C copies every log to `build/desk-test/<date>/`, stops the emulator and checks that the dongle is back with
+macOS (if not: unplug it and plug it in again).
+Options: `--airplay appletv` (Screen Mirroring check), `--no-ssh-key`, `--no-dongle` (kit test).
+
+**What it can reach, and what not:**
+- It is **built to show** (never tried with the real dongle): the dongle working through the radio's own kernel (driver, firmware, Wi-Fi access point, Bluetooth
+  firmware and name), the iPhone pairing with "RCD330 AIR", the iAP2 link starting. Optional: the iPhone joining the
+  Wi-Fi by hand and (with `--airplay appletv`) sending AirPlay requests to the stand-in.
+- It **cannot** reach wireless CarPlay. The emulator has no Apple authentication chip: when the iPhone asks for the
+  car's certificate (first iAP2 step), `wcpd` cannot answer ("certificate failed"), and the iPhone stops before the
+  Wi-Fi handover. That is expected; the radio in the car has the chip. Faking Apple's certificate is not done.
+- It runs the **listen test**, not the translator (the CarPlay plug-in cannot be put in place in the emulator), and it
+  starts at the test boot (the arming restart is skipped; a restart of the emulator keeps nothing).
+- Bluetooth: the dongle's Bluetooth firmware (`rtl8821c_fw.bin` + config, from Ubuntu's `linux-firmware-realtek`
+  package) is in WCPFULL and is loaded by `rtk-btfw` once `hci0` exists; it only loads into an unpatched RTL8821C
+  (checks the chip's version and project id) and the chip forgets it at power-off. Expected to work, never run.
+- USB, unknowns: whether macOS keeps the Bluetooth part of the dongle (QEMU then cannot take it), whether QEMU can
+  claim it without `sudo` (a USB stick needed none), and that no real device has yet gone through the emulated radio's
+  USB host (Wi-Fi uses bulk transfers and a firmware download at start; only a USB stick was tried). If the dongle
+  does not reach the radio, the view says so; the test does not retry: Ctrl-C, replug, run again. A failure here says
+  little about the car; the car test still decides.
+
+If the dongle shows up as `0bda:1a2b` (a small "CD" with drivers), eject that CD in Finder first; the script tells you.
 
 ## Before flashing
 
@@ -283,10 +346,10 @@ kernel's counters directly and sleeps in between; it costs far less than 1 % and
 
 What is in `wcp-load.txt`:
 - At the top, once: the processor (`cpuinfo`: model, BogoMIPS), memory (`meminfo`), the mounted file systems, free
-  space of `/`, `/opt`, `/pss1`, `/pss2`, `/tmp` (in kB: size, used, free), and every running program with its
-  memory (RSS).
+  space of `/`, `/opt`, `/pss1`, `/pss2`, `/tmp`, `/tmp/wcp` (in kB: size, used, free), and every running program
+  with its memory (RSS).
 - Then one `load` line every 10 s, for example
-  `load up=612.3 cpu=37.2% usr=20.1 sys=12.0 io=1.0 irq=0.1 sirq=4.0 procs=41.5% load=1.20,0.95,0.80 tasks=2/98 mem_kB total=… free=… buf=… cached=… top=carplayd[812]:20.1%:14204k,hmi[600]:8.0%:30100k,…`
+  `load up=612.3 cpu=37.2% usr=20.1 sys=12.0 io=1.0 irq=0.1 sirq=4.0 procs=41.5% load=1.20,0.95,0.80 tasks=2/98 mem_kB total=… free=… buf=… cached=… wcpram=7588k/24576k tmp=360k/5120k top=carplayd[812]:20.1%:14204k,hmi[600]:8.0%:30100k,…`
   - `cpu=`: how busy the processor was in those 10 s (100 % = completely busy); `usr`/`sys`/`io`/`irq`/`sirq` are
     its parts (programs, kernel, waiting for the flash, interrupts). This number comes from the kernel's timer
     tick, and on this old kernel it can read too low: in the emulator it showed 4.6 % while one program alone used
@@ -295,9 +358,16 @@ What is in `wcp-load.txt`:
     busy the radio is. If `cpu=` and `procs=` differ a lot on the car, that is the tick effect (worth reporting).
   - `load=`: the usual Linux load numbers (1, 5, 15 minutes).
   - `mem_kB`: total, free, and what the kernel uses as buffers and cache (the 3.0 kernel has no "available").
+  - `wcpram=`: how full our own RAM disk is (`/tmp/wcp`, where the test unpacks its programs and keeps its logs):
+    used/size in kB. About 7.5 MiB of the 24 MiB while the programs are unpacked (emulator).
+    `-` means our RAM disk is not mounted (then nothing of ours runs).
+  - `tmp=`: how full the radio's own `/tmp` is (on the radio a small 5 MiB RAM disk the radio's programs need):
+    used/size in kB. It should stay where it was before the test: our files never go there. `-` means `/tmp` is not
+    a RAM disk of its own (the numbers would be the main storage's).
   - `top=`: the 5 busiest programs: name[process number]:share of the processor:memory.
 - At the end (only if the test ended normally): `summary` lines with the lowest, average and highest `cpu` and `procs`, the
-  least free memory, the highest load, and the 10 programs that used the processor most over the whole test.
+  least free memory, the highest load, the most our RAM disk and the radio's `/tmp` were ever filled
+  (`summary wcpram max=…k of …k`, `summary tmp max=…k of …k`), and the 10 programs that used the processor most over the whole test.
   If the radio was switched off before the 20 minutes were over, the summary is missing; the `load` lines up to the
   last copy are still there.
 
@@ -368,12 +438,17 @@ Every change is written to `wcp-result.txt` (lines with `standby:`) and `wcp-pow
 
 ## What to bring back (all from the SD card)
 
+- `wcp-install.txt` from the **USB stick** (after flashing; see "If the radio has too little room");
 - `wcp-result.txt`, `wcp-load.txt`, `wcp-boot.txt`, `wcp-bind.txt`, `wcp-plugin.txt`, `wcp-pairing.txt`,
   `wcp-translate.txt`;
 - `wcp-vmf.txt` (and `wcp-vmf.txt.1` if there), `wcp-wifi.txt`, `wcp-power.txt`;
 - `wcp-ssh.txt` if you used SSH; `wcp-listen.txt` with `wcp-listen`.
 
 Plus your notes: what the screen showed, and whether the iPhone said anything.
+
+**Optional, same car run (Alps Phase 0):** with `wcp-listen` on the card and SSH working, `tools/alps-phase0.sh` on the
+laptop listens to the radio's own Bluetooth program while you switch Bluetooth off/on on the iPhone. Steps:
+`docs/alps-phase0-steps.md`.
 
 ### Speed numbers in `wcp-translate.txt` (lines with `stat`)
 
@@ -422,9 +497,11 @@ takes off only the button.
 
 ## Checksums (SHA-256)
 
-- WCPFULL: `39fbc58e854f588637438e423818dc203900fde41ba6f7f60c67607c5775c39f` (15 Dec 2026, space check: our files
-  only after the radio's own, and only if there is room; the files themselves are unchanged. The one before,
-  `fab84c02…`, is kept as `build/packages/old/WCPFULL-before-space-guard.tar`) (from the owner's update file
+- WCPFULL: `526716b18829482bfaa1a0e89d3c1b50031f9ed95a008c4251fa276068b012ac` (15 Dec 2026: the load log also shows how full our RAM disk and the radio's `/tmp` are,
+  `wcpram=`/`tmp=`; otherwise the same as `68824558…`, kept as `build/packages/old/WCPFULL-before-wcpram.tar`). `68824558…` (15 Dec 2026, after the first flash on the car: our
+  programs compressed on the radio's storage (2.7 MiB instead of 7.9) and unpacked into memory for a card test; the
+  system report in `wcp-install.txt`. The one before, `39fbc58e…` (too big for the radio by 1 MiB, installed nothing
+  of ours), is kept as `build/packages/old/WCPFULL-before-compressed.tar`) (from the owner's update file
   `…_CarPlayCallSoundFixed.tar`, sha256 `f4e029d18bcd63211ccd0ee2c507e50cfecbb3b63622abe32057f59c1ac074a7`)
 - WCPREMOVE: `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
 - WCPPHONES / WCPPHONESREMOVE: see [WCPPHONES-STEPS.md](WCPPHONES-STEPS.md).

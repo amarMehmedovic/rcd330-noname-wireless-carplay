@@ -75,7 +75,7 @@ on the SD card (`wcp-audio.txt`: `pcm`, `pcm-typed`, `opus`); the decoders are i
 See [audio-format-research.md](audio-format-research.md).
 
 Load: during every card test (also without the dongle) `wcpd --load-log` writes the radio's CPU, memory and busiest
-processes every 10 s to `/tmp/wcp/load.log`, copied to the card as `wcp-load.txt` (`wcpd/src/loadlog.rs`).
+processes every 10 s to `/tmp/wcp/load.log`, (our own RAM disk), copied to the card as `wcp-load.txt` (`wcpd/src/loadlog.rs`).
 
 ## 3. Repository layout
 
@@ -113,7 +113,7 @@ docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:
 finished packages with `SHA256SUMS` into `flash/`. Single stages: append their names, e.g.
 `scripts/build-all.sh wcpd package`. The audio decoders are stages `codecs` (FFmpeg `aac_fixed` and libopus from
 their pinned release tarballs) and `wcpd_audio` (`build/out/wcpd-audio`); since 15 Dec 2026 they are in the default
-run and the packages ship `wcpd-audio` as `/opt/wcp/wcpd` (without `wcp-audio.txt` on the card it behaves exactly
+run and the packages ship `wcpd-audio` as `wcpd` (inside `/opt/wcp/programs.tar.xz`; without `wcp-audio.txt` on the card it behaves exactly
 like the plain `wcpd`, which stage `wcpd` still builds for tests). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
 WCPTEST8 with `package/build_full.py`, and copies WCPFULL, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE (never WCPTEST8)
 to `flash/` with their `SHA256SUMS`. `build_full.py` first refuses any input that is not a whole 5614 6.5" VW PQ ROW
@@ -148,7 +148,7 @@ changes also `fake_iphone_pairing.py`. After changing anything in `package/`: ru
 The rehearsal from the repository root:
 
 ```sh
-docker run --rm --tmpfs /small:size=64m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro -w /work \
+docker run --rm --tmpfs /small:size=80m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro -w /work \
     rcd330-build sh package/rehearse.sh
 ```
 
@@ -224,15 +224,17 @@ still follows these rules:
   member. No step of the updater unpacks `wcp/` (it names its `[file]` items `opt etc usr mirrorlink lib/firmware`,
   and takes only `opt/stdplus.ini`, `config.txt`, `script/`, `vipImage.bin`, `bt_ac_firm`, `kernelImage`,
   `u-boot.bin`, `compatlist.ini` into `/sysupdate/system`). The package has no `opt/wcp` member. Reason: `/opt`,
-  `/usr`, `/lib` and `/sysupdate` are all on the radio's root UBIFS (208 MiB NAND partition, free space unknown),
+  `/usr`, `/lib` and `/sysupdate` are all on the radio's root UBIFS (208 MiB NAND partition; a real radio had
+  31452 KiB free after a whole 5614 update, see "Flash budget"),
   and a full root during the updater's own extraction could leave the radio's files half-written (`script/` is no
   better: it is unpacked to `/sysupdate/system` on the same root before the radio's files).
 - **The after-script installs the payload only after a space check**, once the stock after-script ended with
   status 0 (all radio files are in place by then): it removes an earlier `/opt/wcp`, takes `wcp/busybox` alone from
   the package on the stick (`/sysupdate/mntPoint/<PACK_NAME>`, else any `std_plus_pss-6.5inch*.tar` up to one
   folder deep) into `/tmp` (RAM) and checks its SHA-256 (it supplies `df` and `sha256sum`; the radio's own tools are
-  not known to have them), reads the free space of the root file system (`df -P -k /opt`), and needs our files'
-  size (`PAYLOAD_KB`, every file rounded up to 4 KiB plus 4 KiB per entry, about 7.7 MiB) **plus 24 MiB**
+  not known to have them; about 260 KiB, the only thing of ours that ever goes into the radio's 5 MB `/tmp`), reads
+  the free space of the root file system (`df -P -k /opt`), and needs our files' size on flash (`PAYLOAD_KB`, every
+  file rounded up to 4 KiB plus 4 KiB per entry: 2728 KiB, see "Flash budget") **plus 24 MiB**
   (`MARGIN_KB`: the updater copies about 15 MiB of its own programs to `/sysupdate/backup` on the same file system
   (counted in the emulator's root; about 17.5 MiB if the radio's libQtCore is a real file; the radio's `/lib` unknown)
   at every later update). Only then `tar -xvf <pkg> wcp -C /opt`, every file checked against the manifest. Any
@@ -240,6 +242,40 @@ still follows these rules:
   `launch.sh` stays the update file's, the mark is plain `5614`. Reason and numbers go to the console and to
   `wcp-install.txt` on the stick. The shipped script takes no setting from outside (only `R`, the rehearsal's test
   root); the rehearsal checks that.
+- **Flash budget: our files take at most 6 MiB on the radio's flash** (`build_full.py` refuses more; now 2728 KiB, so 27304 KiB are needed).
+  Measured on the owner's radio (15 Dec 2026, `wcp-install.txt`): **31452 KiB (30.7 MiB) free** on the root file
+  system after a whole 5614 update. 24 MiB of that stay free for the updater's own backup at every later update, so
+  about 6 MiB are ours. The first WCPFULL with the space check (7896 KiB of files, 32472 KiB needed) was 1020 KiB
+  short there and, as designed, installed nothing. So:
+  - On flash (`/opt/wcp`), uncompressed, only what is needed before the unpacking: `run.sh`, `boot.sh`, our
+    `busybox` (with `tar`, `unxz`, `sha256sum`, `df`, `timeout`), `plugin/` (bound early in the test boot),
+    `MANIFEST.sha256`, and **one archive, `programs.tar.xz`** (2.4 MB) with everything else (modules, `wcpd`,
+    `hostapd`, Dropbear, firmware, small tools; 7.6 MB unpacked) and a manifest of its own. `build.py` makes it
+    for busybox's small xz decoder: CRC32 check, plain LZMA2 (no ARM filter), 8 MiB dictionary.
+  - **Nothing of ours goes into the radio's own `/tmp`** (a 5 MB tmpfs shared with its programs) except one link
+    (`/tmp/run/wcp`) and, during an install, our busybox. `boot.sh` or `run.sh`, whichever comes first, mounts
+    **our own tmpfs at `/tmp/wcp`** (24 MiB at most): only the one that creates the folder mounts on it (never over
+    files), "mounted" is read from `/proc/mounts` only, and only if `MemFree + Cached` is at least 24 + 64 MiB
+    (90112 KiB; unreadable counts as too little). No tmpfs, or too little RAM: nothing is bound, unpacked or
+    started, the trigger becomes `wcp-test.failed`, the reason is on the card. A boot without the card trigger
+    mounts nothing.
+  - At the start of the test boot `run.sh` checks the archive's SHA-256 against the install-time manifest, unpacks
+    it into `/tmp/wcp/bin` with our busybox, checks every file against the manifest inside the archive, logs the
+    time (1.4–1.9 s in the native emulator; the radio is about 3–5 times slower) and the free RAM before and after
+    (`Cached` counts tmpfs pages too, so the "after" figure hardly moves: the real cost is the "RAM disk used" figure), and runs everything from there. Any failure: logged, folder removed,
+    nothing of ours runs. At the end the unpacked folder is removed; the tmpfs stays mounted until power-off (the
+    bound plug-in keeps the stock file's alias, its flag and its log there).
+  - `wcpd`'s fixed folder `/tmp/run/wcp` (sockets, `ui-state` for the Phones button, `ap.env`) is a link into the
+    tmpfs, so WCPPHONES needed no change.
+  - A reflash over an installed WCPFULL: the updater's backup (15–17.5 MiB) is made while our old 2.7 MiB are still
+    there, from at least 24 MiB kept free, so 6.5 MiB or more stay spare.
+- **The after-script also writes a read-only system report** into `wcp-install.txt` ("== system"), on every path
+  (installed, not installed, stock script failed): uptimes, `/proc` (version, cmdline, meminfo, cpuinfo, mtd,
+  mounts, modules), `df` of six folders, UBI numbers, `du` of `/sysupdate/{system,backup}`, a fixed list of
+  `stdplus.ini` keys, `flag.ini`, `update_info.ini`, which tools the radio has, device nodes (listed, never
+  opened), USB speed, the last 60 kernel lines. Each command runs under our busybox's `timeout` (3 s, KILL), the
+  whole in the background with a 10 s kill, cut at 64 KiB; it changes nothing about the install. The file is the
+  owner's (it names the radio): never commit or publish it.
 - The stock scripts are unchanged: `config.txt` and `before_app_update.sh` are the update file's; the stock
   `after_app_update.sh` is kept byte for byte as `after_app_update.stock.sh` and runs first.
 - Our steps run only after the stock after-script ended with status 0; then `AP_VER` goes back to 7.4.0.3.

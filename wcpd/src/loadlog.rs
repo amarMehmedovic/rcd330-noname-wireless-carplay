@@ -10,9 +10,16 @@
 //!   `/pss2`, `/tmp` (statvfs) and the whole process list with RSS;
 //! - every 10 s one `load` line: uptime, total CPU % with its user/system/iowait/irq/softirq split (from `/proc/stat`),
 //!   load average, memory (MemTotal, MemFree, Buffers, Cached; the 3.0 kernel has no MemAvailable; swap only if
-//!   there is any) and the 5 busiest processes of those 10 s (name[pid]:CPU %:RSS);
-//! - at the end (TERM or INT): a `summary` (min/avg/max total CPU, memory, and the busiest processes of the whole
-//!   test).
+//!   there is any), our RAM disk's use (`wcpram=used/size`, `/tmp/wcp`), the radio's own `/tmp` use (`tmp=used/size`)
+//!   and the 5 busiest processes of those 10 s (name[pid]:CPU %:RSS);
+//! - at the end (TERM or INT): a `summary` (min/avg/max total CPU, memory, the most `wcpram` and `tmp` used, and the
+//!   busiest processes of the whole test).
+//!
+//! `wcpram=`/`tmp=`: statvfs, used = (blocks - bfree) x frsize, size = blocks x frsize, in kB. Only for a folder that
+//! is its own mount: `/tmp/wcp` must sit on another device (`stat` st_dev) than `/tmp`, and `/tmp` on another than
+//! `/`; else (or if unreadable) `-`. st_dev, not statvfs's f_fsid: the 3.0 kernel's tmpfs and ramfs leave f_fsid 0,
+//! so two tmpfs mounts would look the same. On the radio `/tmp` is a 5 MiB tmpfs of its own, and our 24 MiB RAM
+//! disk keeps our files out of it.
 //!
 //! Low overhead on purpose: no threads, no child processes; per sample one read of `/proc/stat`, `/proc/uptime`,
 //! `/proc/loadavg`, `/proc/meminfo` and one `/proc/<pid>/stat` per process (RSS is in it), into one reused buffer;
@@ -34,8 +41,8 @@ use std::path::Path;
 
 /// Seconds between two samples.
 pub const EVERY_SECS: i64 = 10;
-/// The log stops taking sample lines beyond this size (/tmp is a 5 MB RAM disk shared with the radio). 20 minutes
-/// are about 40 KB; the summary is always written.
+/// The log stops taking sample lines beyond this size (it lives on our 24 MiB RAM disk `/tmp/wcp`). 20 minutes
+/// are about 45 KB; the summary is always written.
 const MAX_BYTES: u64 = 1 << 20;
 /// Processes that ended are remembered for the summary only if they used CPU, and at most this many.
 const MAX_GONE: usize = 256;
@@ -44,7 +51,7 @@ const SUMMARY_TOP: usize = 10;
 /// Processes in each sample line.
 const LINE_TOP: usize = 5;
 /// Free space is reported for these folders at the start.
-const SPACE: [&str; 5] = ["/", "/opt", "/pss1", "/pss2", "/tmp"];
+const SPACE: [&str; 6] = ["/", "/opt", "/pss1", "/pss2", "/tmp", "/tmp/wcp"];
 
 // ---------- parsers (each takes the text of one /proc file) ----------
 
@@ -238,6 +245,10 @@ pub struct Sample {
     pub procs: Option<f64>,
     pub load: Option<(String, String)>,
     pub mem: Option<Mem>,
+    /// our RAM disk `/tmp/wcp`: used kB, size kB; None = not its own mount or unreadable
+    pub wcpram: Option<(u64, u64)>,
+    /// the radio's `/tmp`: used kB, size kB; None = not its own mount or unreadable
+    pub tmp: Option<(u64, u64)>,
     /// name, pid, CPU % (one core = 100), RSS kB; busiest first, only processes that used CPU
     pub top: Vec<(String, u32, f64, u64)>,
 }
@@ -246,6 +257,10 @@ pub struct Sampler {
     /// "" for the real /proc, else the test root (no trailing '/')
     root: String,
     proc_dir: std::ffi::CString,
+    /// `<root>/tmp/wcp`, `<root>/tmp`, `<root>/` (made once; statvfs/stat need C strings)
+    wcp_dir: std::ffi::CString,
+    tmp_dir: std::ffi::CString,
+    root_dir: std::ffi::CString,
     buf: Vec<u8>,
     path: String,
     seen: Vec<Seen>,
@@ -274,6 +289,9 @@ pub struct Sampler {
     mem_n: u64,
     cached_min: u64,
     load_max: (f32, f64),
+    /// most used seen (used kB, size kB at that moment)
+    wcpram_max: Option<(u64, u64)>,
+    tmp_max: Option<(u64, u64)>,
 }
 
 impl Sampler {
@@ -283,6 +301,9 @@ impl Sampler {
         let r = root.to_string_lossy().trim_end_matches('/').to_string();
         Sampler {
             proc_dir: std::ffi::CString::new(format!("{r}/proc")).unwrap_or_default(),
+            wcp_dir: std::ffi::CString::new(format!("{r}/tmp/wcp")).unwrap_or_default(),
+            tmp_dir: std::ffi::CString::new(format!("{r}/tmp")).unwrap_or_default(),
+            root_dir: std::ffi::CString::new(format!("{r}/")).unwrap_or_default(),
             root: r,
             buf: Vec::with_capacity(4096),
             path: String::with_capacity(96),
@@ -311,6 +332,8 @@ impl Sampler {
             mem_n: 0,
             cached_min: u64::MAX,
             load_max: (-1.0, 0.0),
+            wcpram_max: None,
+            tmp_max: None,
         }
     }
 
@@ -457,6 +480,8 @@ impl Sampler {
         s.load = parse_loadavg(self.text());
         self.load("proc/meminfo");
         s.mem = parse_mem(self.text());
+        s.wcpram = own_mount_use(vfs(&self.wcp_dir), vfs(&self.tmp_dir));
+        s.tmp = own_mount_use(vfs(&self.tmp_dir), vfs(&self.root_dir));
         // processes
         for p in self.procs.values_mut() {
             p.seen = false;
@@ -554,6 +579,13 @@ impl Sampler {
             self.free_sum += m.free;
             self.cached_min = self.cached_min.min(m.cached);
         }
+        for (max, now) in [(&mut self.wcpram_max, s.wcpram), (&mut self.tmp_max, s.tmp)] {
+            if let Some((u, t)) = now {
+                if max.is_none_or(|(m, _)| u > m) {
+                    *max = Some((u, t));
+                }
+            }
+        }
         if let Some(l) = s.load.as_ref().and_then(|(l, _)| l.split(',').next()?.parse::<f32>().ok()) {
             if l > self.load_max.0 {
                 self.load_max = (l, s.up.unwrap_or(0.0));
@@ -603,6 +635,16 @@ impl Sampler {
         if self.load_max.0 >= 0.0 {
             let _ = writeln!(o, "summary load 1-min max={:.2} at up={:.0}", self.load_max.0, self.load_max.1);
         }
+        for (name, what, max) in [("wcpram", "our RAM disk /tmp/wcp", self.wcpram_max), ("tmp", "the radio's /tmp", self.tmp_max)] {
+            match max {
+                Some((u, t)) => {
+                    let _ = writeln!(o, "summary {name} max={u}k of {t}k ({what}, most used in any sample)");
+                }
+                None => {
+                    let _ = writeln!(o, "summary {name} max=- ({what}: never seen as its own mount)");
+                }
+            }
+        }
         let mut all: Vec<(&str, u32, u64, f64, u64, bool)> = Vec::with_capacity(self.procs.len() + self.gone.len());
         for (pid, p) in &self.procs {
             if p.used > 0 {
@@ -647,6 +689,39 @@ fn space(root: &str, dir: &str) -> String {
     format!("{size} {} {avail}", size.saturating_sub(free))
 }
 
+/// What one statvfs + stat of a folder gives: device, blocks, free blocks, fragment size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vfs {
+    pub dev: u64,
+    pub blocks: u64,
+    pub bfree: u64,
+    pub frsize: u64,
+}
+
+/// stat + statvfs of a folder, no allocation; None if either fails.
+fn vfs(path: &std::ffi::CStr) -> Option<Vfs> {
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::stat(path.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let mut v: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut v) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    Some(Vfs { dev: st.st_dev as u64, blocks: v.f_blocks as u64, bfree: v.f_bfree as u64, frsize: v.f_frsize as u64 })
+}
+
+/// Used and size in kB of `dir`, only if it is its own mount (another device than `parent`); else None.
+pub fn own_mount_use(dir: Option<Vfs>, parent: Option<Vfs>) -> Option<(u64, u64)> {
+    let (d, p) = (dir?, parent?);
+    if d.dev == p.dev {
+        return None;
+    }
+    let k = |b: u64| b.saturating_mul(d.frsize) / 1024;
+    Some((k(d.blocks.saturating_sub(d.bfree)), k(d.blocks)))
+}
+
 /// One `load` line.
 pub fn format_sample(s: &Sample) -> String {
     use std::fmt::Write as _;
@@ -684,6 +759,15 @@ pub fn format_sample(s: &Sample) -> String {
         }
         None => o.push_str(" mem=-"),
     }
+    for (name, v) in [(" wcpram=", s.wcpram), (" tmp=", s.tmp)] {
+        o.push_str(name);
+        match v {
+            Some((u, t)) => {
+                let _ = write!(o, "{u}k/{t}k");
+            }
+            None => o.push('-'),
+        }
+    }
     o.push_str(" top=");
     if s.top.is_empty() {
         o.push('-');
@@ -719,7 +803,8 @@ pub fn run(file: &str) -> ! {
         "== wcpd load log, pid {}, one line every {EVERY_SECS} s until the end of the test. cpu=% of all CPU time (busy = all but idle and iowait), \
          usr/sys/io/irq/sirq = its parts, both from /proc/stat, which the 3.0 kernel counts by sampling at each timer tick and \
          which can read low; procs=% of all CPU time used by all processes together, from each process's own run time \
-         (/proc/<pid>/stat): if the two differ, trust procs. top = the 5 busiest processes of the interval, name[pid]:% of one core:RSS. Emulator numbers mean nothing.\n",
+         (/proc/<pid>/stat): if the two differ, trust procs. wcpram = our RAM disk /tmp/wcp used/size, tmp = the radio's own /tmp \
+         used/size (kB; - = not its own mount). top = the 5 busiest processes of the interval, name[pid]:% of one core:RSS. Emulator numbers mean nothing.\n",
         std::process::id()
     );
     sm.start_block(&mut head);
@@ -889,7 +974,7 @@ mod tests {
         let line = format_sample(&s);
         assert_eq!(
             line,
-            "load up=110.0 cpu=53.0% usr=40.0 sys=10.0 io=2.0 irq=1.0 sirq=2.0 procs=50.0% load=1.50,0.60,0.40 tasks=2/81 mem_kB total=503648 free=15000 buf=3000 cached=79000 top=hmi[300]:30.0%:28400k,carplayd[400]:15.0%:14400k,new_one[800]:4.0%:80k,init[1]:1.0%:400k\n"
+            "load up=110.0 cpu=53.0% usr=40.0 sys=10.0 io=2.0 irq=1.0 sirq=2.0 procs=50.0% load=1.50,0.60,0.40 tasks=2/81 mem_kB total=503648 free=15000 buf=3000 cached=79000 wcpram=- tmp=- top=hmi[300]:30.0%:28400k,carplayd[400]:15.0%:14400k,new_one[800]:4.0%:80k,init[1]:1.0%:400k\n"
         );
 
         // pid 400 reused by another program (new start time): counted as new, the old carplayd kept for the summary
@@ -908,12 +993,60 @@ mod tests {
         assert!(sum.contains("summary cpu min/avg/max=53.0/53.0/53.0%"), "{sum}");
         assert!(sum.contains("summary mem free_kB min/avg/max=15000/15000/15000 cached_kB min=79000"), "{sum}");
         assert!(sum.contains("summary load 1-min max=1.50 at up=110"), "{sum}");
+        // a fake tree is one file system: /tmp/wcp and /tmp are not their own mounts
+        assert!(sum.contains("summary wcpram max=- (our RAM disk /tmp/wcp: never seen as its own mount)"), "{sum}");
+        assert!(sum.contains("summary tmp max=- (the radio's /tmp: never seen as its own mount)"), "{sum}");
         // hmi 400 ticks over 2000 ticks logged = 20 %, 4.0 CPU seconds
         assert!(sum.contains("summary   hmi[300] cpu_s=4.0 avg=20.0% max=30.0% rss_max=28400k\n"), "{sum}");
         assert!(sum.contains("summary   carplayd (ended) cpu_s=1.5 avg=7.5% max=15.0% rss_max=14400k\n"), "{sum}");
         let order: Vec<&str> = sum.lines().filter(|l| l.starts_with("summary   ")).map(|l| l.split_whitespace().nth(1).unwrap()).collect();
         assert_eq!(order, vec!["hmi[300]", "carplayd", "new_one[800]", "other[400]", "init[1]"], "{sum}");
         let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn ram_disk_use_only_for_its_own_mount() {
+        // the RAM disk as on the radio: tmpfs size=24m, 4 KiB pages, 1897 used; /tmp a 5 MiB tmpfs (another device)
+        let wcp = Vfs { dev: 0x13, blocks: 6144, bfree: 6144 - 1897, frsize: 4096 };
+        let tmp = Vfs { dev: 0x0e, blocks: 1280, bfree: 1190, frsize: 4096 };
+        let root = Vfs { dev: 0x1f00, blocks: 50000, bfree: 7863, frsize: 4096 };
+        assert_eq!(own_mount_use(Some(wcp), Some(tmp)), Some((7588, 24576)));
+        assert_eq!(own_mount_use(Some(tmp), Some(root)), Some((360, 5120)));
+        // not mounted: /tmp/wcp is a plain folder of /tmp (same device), or missing / unreadable
+        assert_eq!(own_mount_use(Some(Vfs { dev: 0x0e, ..wcp }), Some(tmp)), None);
+        assert_eq!(own_mount_use(None, Some(tmp)), None);
+        assert_eq!(own_mount_use(Some(wcp), None), None);
+        // empty tmpfs, and a broken one with bfree > blocks: no underflow
+        assert_eq!(own_mount_use(Some(Vfs { bfree: 6144, ..wcp }), Some(tmp)), Some((0, 24576)));
+        assert_eq!(own_mount_use(Some(Vfs { bfree: 9999, ..wcp }), Some(tmp)), Some((0, 24576)));
+
+        // the line and the summary (most used, with the size at that moment)
+        let r = tree("ramdisk");
+        let mut sm = Sampler::new(&r);
+        let mut s = Sample { wcpram: Some((7588, 24576)), tmp: Some((360, 5120)), ..Sample::default() };
+        assert_eq!(format_sample(&s), "load up=- cpu=- procs=- load=- mem=- wcpram=7588k/24576k tmp=360k/5120k top=-\n");
+        sm.account(&s);
+        s.wcpram = Some((52, 24576));
+        s.tmp = Some((400, 5120));
+        sm.account(&s);
+        s.wcpram = None;
+        assert_eq!(format_sample(&s), "load up=- cpu=- procs=- load=- mem=- wcpram=- tmp=400k/5120k top=-\n");
+        sm.account(&s);
+        let sum = sm.summary();
+        assert!(sum.contains("summary wcpram max=7588k of 24576k (our RAM disk /tmp/wcp, most used in any sample)\n"), "{sum}");
+        assert!(sum.contains("summary tmp max=400k of 5120k (the radio's /tmp, most used in any sample)\n"), "{sum}");
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn real_folders_are_read() {
+        // vfs() on this machine: a folder reads, a missing one does not, and a folder is never its own parent's mount
+        let d = std::env::temp_dir();
+        let c = std::ffi::CString::new(d.to_string_lossy().as_bytes()).unwrap();
+        let v = vfs(&c).expect("temp dir readable");
+        assert!(v.frsize > 0);
+        assert_eq!(vfs(&std::ffi::CString::new("/no/such/folder/wcp").unwrap()), None);
+        assert_eq!(own_mount_use(Some(v), Some(v)), None);
     }
 
     #[test]
@@ -924,7 +1057,7 @@ mod tests {
         sm.start_block(&mut head);
         assert!(head.contains("== cpuinfo: unreadable") && head.contains("== processes: 0"), "{head}");
         let s = sm.sample();
-        assert_eq!(format_sample(&s), "load up=- cpu=- procs=- load=- mem=- top=-\n");
+        assert_eq!(format_sample(&s), "load up=- cpu=- procs=- load=- mem=- wcpram=- tmp=- top=-\n");
         let sum = sm.summary();
         assert!(sum.contains("summary samples=0 over unknown time") && sum.contains("summary cpu: no complete sample") && sum.contains("summary   none"), "{sum}");
         let _ = fs::remove_dir_all(&r);

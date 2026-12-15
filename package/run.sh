@@ -23,9 +23,13 @@
 # Standby (car switched off): the CarPlay session ends; Wi-Fi, SSH and Bluetooth stay on for the grace time (120 s),
 # then go off until the radio wakes (if the 20 minutes are not over). See the "standby" part below.
 # R, STEP, ROUNDS, TICK, WCP_STANDBY_GRACE and NOREBOOT are only used to test this script off the radio.
+# On flash (/opt/wcp) are only this script, boot.sh, busybox, the plug-in and programs.tar.xz; everything else is
+# unpacked from that archive into our own RAM disk (/tmp/wcp/bin) at the start of the test boot and runs from there.
+# Logs, flags and sockets are in the same RAM disk. Without a card with wcp-test nothing is mounted or unpacked.
 M=${R}/opt/wcp
 B=$M/busybox
 T=${R}/tmp/wcp
+X=$T/bin
 K=${R}/pss2/wcp/bind-next-boot
 read U rest < ${R}/proc/uptime
 [ "${U%%.*}" -lt 120 ] 2>/dev/null || exit 0
@@ -45,8 +49,52 @@ done
 # The marker was written in this very boot: the restart is under way (shutdown run of launch.sh). Touch nothing.
 ID=$(cat ${R}/proc/sys/kernel/random/boot_id 2>/dev/null)
 [ -n "$ID" ] && [ "$(cat $K 2>/dev/null)" = "$ID" ] && exit 0
-mkdir -p $T && mkdir $T/run.lock 2>/dev/null || exit 0
 C=${R}$CARD
+# Our own RAM disk at /tmp/wcp (at most 24 MiB; RAM is only taken for what is in it): the radio's own /tmp is a 5 MB
+# RAM disk shared with its programs, too small for our unpacked programs and logs. Mounted by whichever of boot.sh
+# and run.sh comes first, exactly once: only the one that CREATES the folder mounts on it (mkdir is atomic), so
+# nothing is ever mounted over files already there; the other waits until /proc/mounts shows it. "Mounted" is only
+# ever read from /proc/mounts, never from mount's exit status. It stays mounted until power-off.
+ismnt() { while read _d _mp _t _r; do [ "$_mp" = "$T" ] && [ "$_t" = tmpfs ] && return 0; done < ${R}/proc/mounts; return 1; }
+ramdisk() {
+    ismnt && return 0
+    if mkdir $T 2>/dev/null; then
+        mount -t tmpfs -o size=24m,mode=0755 wcp $T 2>/dev/null
+        ismnt && return 0
+        rmdir $T 2>/dev/null
+        return 1
+    fi
+    _n=0; while [ $_n -lt 5 ]; do sleep 1; ismnt && return 0; _n=$((_n+1)); done
+    return 1
+}
+# Free RAM first: MemFree + Cached from /proc/meminfo, in KiB (this kernel has no MemAvailable). Our RAM disk may
+# grow to 24 MiB (programs about 8 MiB, the rest logs); below 24 + 64 MiB = 90112 KiB free nothing of ours is mounted,
+# bound or unpacked, so the radio keeps its memory and cable CarPlay stays the stock one. Unreadable counts as too
+# little. (The emulator shows about 650 MiB free; the real radio's number is in wcp-result.txt and wcp-install.txt.)
+MINRAM=90112
+memfree() {
+    _mf=; _mc=
+    [ -r ${R}/proc/meminfo ] && while read _k _v _r; do case "$_k" in MemFree:) _mf=$_v ;; Cached:) _mc=$_v ;; esac; done < ${R}/proc/meminfo
+    case "$_mf" in ''|*[!0-9]*) echo 0; return ;; esac
+    case "$_mc" in ''|*[!0-9]*) echo 0; return ;; esac
+    echo $((_mf + _mc))
+}
+NORAM=
+MEM0=$(memfree)
+if ! ismnt && [ "$MEM0" -lt $MINRAM ]; then
+    NORAM="too little free RAM: $MEM0 KiB (MemFree + Cached), needed $MINRAM KiB; our RAM disk was not mounted"
+elif ! ramdisk; then
+    NORAM="our RAM disk could not be mounted at /tmp/wcp (mount -t tmpfs; /tmp/wcp there already: $([ -e $T ] && echo yes || echo no); free RAM $MEM0 KiB)"
+fi
+if [ -n "$NORAM" ]; then
+    # nothing of ours runs. Disarm the trigger and say so on the card.
+    mount -o remount,rw "$CARD" 2>/dev/null
+    for f in wcp-test wcp-test.armed; do [ -f "$C/$f" ] && mv "$C/$f" "$C/wcp-test.failed"; done
+    echo "== wcp test: $NORAM. Nothing was started (the radio and cable CarPlay are as always); the trigger is now wcp-test.failed" >> "$C/wcp-result.txt"
+    sync
+    exit 0
+fi
+mkdir $T/run.lock 2>/dev/null || exit 0
 mount -o remount,rw "$CARD" 2>/dev/null
 L=$C/wcp-result.txt
 say() { echo "$*" >> "$L"; sync; }
@@ -140,11 +188,56 @@ if [ -n "$PASS" ]; then
 else
     say "no Wi-Fi password could be made (random source or tools missing): the access point is not started"
 fi
+# ---- our programs: from the archive on flash into the RAM disk (docs/DEVELOPING.md "Flash budget"). The archive's
+# SHA-256 must be the one the install-time manifest lists, and after unpacking every file must match the manifest
+# inside the archive. Anything else: logged, the folder removed, and the test ends here (nothing of ours runs).
+ticks() { read _u _r < ${R}/proc/uptime; echo "${_u%.*}${_u#*.}"; }   # 1/100 s
+unpack() {
+    A=$M/programs.tar.xz
+    want=
+    [ -f $M/MANIFEST.sha256 ] && while read -r h f; do [ "$f" = programs.tar.xz ] && want=$h; done < $M/MANIFEST.sha256
+    [ ${#want} = 64 ] || { WHYX="$M/MANIFEST.sha256 does not list programs.tar.xz"; return 1; }
+    got=$($B sha256sum $A 2>/dev/null); got=${got%% *}
+    [ "$got" = "$want" ] || { WHYX="$A is missing or damaged (SHA-256 '$got', expected $want)"; return 1; }
+    rm -rf $X; mkdir $X || { WHYX="cannot make $X"; return 1; }
+    $B tar -xJf $A -C $X > $T/unpack.err 2>&1 || { WHYX="unpacking failed: $(cat $T/unpack.err)"; return 1; }
+    [ -s $X/MANIFEST.sha256 ] || { WHYX="no manifest in the archive"; return 1; }
+    NX=0
+    while read -r h f; do
+        NX=$((NX+1))
+        case "$f" in ''|/*|*..*) WHYX="bad name in the archive's manifest"; return 1 ;; esac
+        got=$($B sha256sum "$X/$f" 2>/dev/null); got=${got%% *}
+        [ "$got" = "$h" ] || { WHYX="$f came out of the archive damaged or is missing"; return 1; }
+    done < $X/MANIFEST.sha256
+    [ $NX -ge 1 ] && [ -f $X/wcpd ] || { WHYX="the archive holds no wcpd"; return 1; }
+}
+WHYX=
+MEM1=$(memfree)
+say "== free RAM before unpacking: $MEM1 KiB (MemFree + Cached; at least $MINRAM needed)"
+T0=$(ticks)
+if [ "$MEM1" -lt $MINRAM ]; then
+    say "== programs NOT unpacked: too little free RAM. Nothing of ours runs in this test (the radio and cable CarPlay are as always)."
+    copylogs
+    say "== DONE"
+    case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
+    exit 0
+elif unpack; then
+    T1=$(ticks)
+    say "== free RAM after unpacking: $(memfree) KiB"
+    say "== programs unpacked into RAM ($X): $NX files, all checked, in $(( (T1 - T0) * 10 )) ms; RAM disk: $($B df -k $T 2>/dev/null | { read _h; read _f _t u a _r; echo "${u:-?} KiB used, ${a:-?} KiB free"; })"
+else
+    say "== programs NOT unpacked: $WHYX. Nothing of ours runs in this test."
+    rm -rf $X
+    copylogs
+    say "== DONE"
+    case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
+    exit 0
+fi
 # ---- load log (docs/WCPFULL-STEPS.md "Load log"): the radio's CPU, memory and busiest processes every 10 s, for
 # the whole test, with or without the dongle (wcpd --load-log: reads /proc itself, no child processes; writes only
 # to /tmp/wcp/load.log, which copylogs puts on the card as wcp-load.txt). Stopped with TERM at the end (summary).
 rm -f $T/load.log
-$M/wcpd --load-log $T/load.log > /dev/null 2>&1 &
+$X/wcpd --load-log $T/load.log > /dev/null 2>&1 &
 LOADLOG=$!
 say "== load log started (pid $LOADLOG), every 10 s, on the card as wcp-load.txt"
 stop_load() {
@@ -166,7 +259,10 @@ say "== space"; say "$($B df 2>&1)"; say "$(cat ${R}/proc/mounts)"
 say "== i2c"; say "$(ls -l ${R}/dev/i2c* 2>&1)"
 say "== plug-in"; say "$(cat $T/boot.log 2>&1)"; say "$($M/plugin/wcpbind status 2>&1)"
 say "network: $(ls ${R}/sys/class/net)"
-mkdir -p $T ${R}/tmp/run/wcp
+# wcpd's own small files (sockets, ui-state for the Phones button, ap.env) have the fixed path /tmp/run/wcp: a link
+# into our RAM disk, so they are not in the radio's /tmp either (a plain folder if the link cannot be made).
+mkdir -p $T/run ${R}/tmp/run
+[ -e ${R}/tmp/run/wcp ] || ln -s $T/run ${R}/tmp/run/wcp 2>/dev/null || mkdir -p ${R}/tmp/run/wcp
 copylogs
 
 say "== CarPlay software actually running"
@@ -182,20 +278,20 @@ for f in ${R}/opt/lib/libAirPlay.so ${R}/carplay/libs/libAirPlay.so; do
     [ -f $f ] && say "$f $($B md5sum $f | $B cut -d' ' -f1) pair-verify:$($B grep -c pair-verify $f)"
 done
 say "== Apple chip"
-$M/wcpd --mfi-test >> "$L" 2>&1
+$X/wcpd --mfi-test >> "$L" 2>&1
 say "  exit $?"
 
 say "== usb devices before"; usb
 for d in ${R}/sys/bus/usb/devices/*; do
     if [ -f "$d/idVendor" ] && [ "$(cat $d/idVendor):$(cat $d/idProduct)" = "0bda:1a2b" ]; then
         say "== dongle is in CD mode, ejecting"
-        out=$($M/wcp-eject "$d" 2>&1); say "  eject $? $out"
+        out=$($X/wcp-eject "$d" 2>&1); say "  eject $? $out"
         sleep ${STEP:-10}
     fi
 done
 for m in arc4 hmac sha256_generic ccm cfg80211 bluetooth rfcomm btusb 8821cu; do
     say "loading $m"
-    out=$(insmod "$M/$m.ko" 2>&1); say "  result $? $out"
+    out=$(insmod "$X/$m.ko" 2>&1); say "  result $? $out"
     sleep ${STEP:-2}
 done
 n=0
@@ -212,7 +308,7 @@ CR=$(printf '\r')
 # compiled in). Keys: wcp-ssh-key.pub on the card, checked line by line, copied to /pss2/wcp/ssh/authorized_keys
 # for this test (no file on the card = no SSH, old keys removed). The host key is made once on the radio and kept
 # there. wcp-ssh-off on the card turns SSH off (also mid-test, within 30 s). Log: wcp-ssh.txt.
-SSHD=$M/dropbearmulti
+SSHD=$X/dropbearmulti
 SK=${R}/pss2/wcp/ssh
 SSH=
 SSHWANT=
@@ -317,7 +413,7 @@ start_ap() { # $1 = hw_mode, $2 = channel
         echo rsn_pairwise=CCMP
         echo "wpa_passphrase=$PASS"
     } > $T/hostapd.conf
-    $M/hostapd $T/hostapd.conf > $T/hostapd.log 2>&1 &
+    $X/hostapd $T/hostapd.conf > $T/hostapd.log 2>&1 &
     AP=$!
     n=0
     while [ $n -lt 15 ] && kill -0 $AP 2>/dev/null; do
@@ -358,7 +454,7 @@ ap_down() {
 
 # ---- Bluetooth and the translator (or the listen test): wcpd
 start_wcpd() {
-    $M/wcpd ${R}/tmp/run/wcp/ap.env >> $T/wcpd.log 2>&1 &
+    $X/wcpd ${R}/tmp/run/wcp/ap.env >> $T/wcpd.log 2>&1 &
     BT=$!
 }
 # wcpd ends a running wireless session cleanly on TERM (TEARDOWN to carplayd, then the end messages to the HMI) and
@@ -379,7 +475,7 @@ stop_wcpd() {
 }
 hci_down() { # Bluetooth off (the adapter stays off until wcpd's next start)
     [ -e ${R}/sys/class/bluetooth/hci0 ] || return 0
-    say "  bluetooth: $($M/wcpd --hci-down hci0 2>&1)"
+    say "  bluetooth: $($X/wcpd --hci-down hci0 2>&1)"
 }
 
 DHCP=
@@ -435,7 +531,7 @@ power_tick() { # $1 = seconds since the last call
                 start_ap $APMODE $CHANNEL && ap_addr && ssh_start
             fi
             if [ -n "$WANTBT" ] && [ -e ${R}/sys/class/bluetooth/hci0 ]; then
-                $M/rtk-btfw hci0 $M/rtl8821c_fw.bin $M/rtl8821c_config.bin >> "$L" 2>&1
+                $X/rtk-btfw hci0 $X/rtl8821c_fw.bin $X/rtl8821c_config.bin >> "$L" 2>&1
                 start_wcpd; say "wcpd started again (pid $BT)"
             fi
         else
@@ -465,7 +561,7 @@ if [ -z "$PASS" ]; then
     say "== no Wi-Fi password, pairing skipped"
 elif [ -e ${R}/sys/class/bluetooth/hci0 ]; then
     say "== Bluetooth firmware"
-    $M/rtk-btfw hci0 $M/rtl8821c_fw.bin $M/rtl8821c_config.bin >> "$L" 2>&1
+    $X/rtk-btfw hci0 $X/rtl8821c_fw.bin $X/rtl8821c_config.bin >> "$L" 2>&1
     say "  exit $?"
     mkdir -p ${R}/pss2/wcp
     say "== AirPlay profile"
@@ -494,7 +590,7 @@ elif [ -e ${R}/sys/class/bluetooth/hci0 ]; then
             echo WCP_TRANSLATE=1
             echo WCP_TRANSLATE_LOG=$T/translate.log
             echo WCP_RADIO_HOOK=vmf
-            echo WCP_VMF_HELPER=$M/wcp-vmf
+            echo WCP_VMF_HELPER=$X/wcp-vmf
             echo "WCP_CARD_DIR=$C"
             # standby: the session ends, none starts until the radio wakes (the watcher below writes the file)
             echo WCP_POWER_FILE=$T/power
@@ -514,8 +610,8 @@ fi
 # is used (FM, USB music, cable CarPlay).
 DONGLE=; [ -n "$BT$DHCP" ] && DONGLE=1
 if [ -n "$DONGLE" ]; then
-    if [ -x $M/wcp-vmf ]; then
-        $M/wcpd --power-watch $T/power $M/wcp-vmf > $T/power.log 2>&1 &
+    if [ -x $X/wcp-vmf ]; then
+        $X/wcpd --power-watch $T/power $X/wcp-vmf > $T/power.log 2>&1 &
         PW=$!
         say "== standby watcher started (pid $PW); grace time $GRACE s"
     else
@@ -537,11 +633,16 @@ while [ $n -lt ${ROUNDS:-40} ]; do
     done
     [ -f "$C/wcp-ssh-off" ] && ssh_stop "wcp-ssh-off on the card" && SSHWANT=
     copylogs
-    # /tmp is a 5 MB RAM disk shared with the radio's own programs: stop early if it runs low
-    free=$($B df /tmp 2>/dev/null | { read h; read fs tot used avail rest; echo "${avail:-0}"; })
-    case "$free" in ''|*[!0-9]*) free=0 ;; esac
-    if [ "$free" -lt 1024 ]; then
-        say "== /tmp has only ${free} KiB free: stopping the test early"
+    # The radio's /tmp is a 5 MB RAM disk shared with its own programs (we keep nothing there but one link), and
+    # ours holds the logs: stop early if either runs low
+    low=
+    for d in ${R}/tmp $T; do
+        free=$($B df -k $d 2>/dev/null | { read h; read fs tot used avail rest; echo "${avail:-0}"; })
+        case "$free" in ''|*[!0-9]*) free=0 ;; esac
+        [ "$free" -lt 1024 ] && low="$d has only ${free} KiB free"
+    done
+    if [ -n "$low" ]; then
+        say "== $low: stopping the test early"
         break
     fi
     n=$((n+1))
@@ -566,6 +667,11 @@ if [ -n "$DONGLE" ]; then
     rm -f $T/translate.log $T/probe.log $T/wcpd.log
 fi
 say "== plug-in log at the end"; cat $T/devplugin.log >> "$L" 2>/dev/null
+# The unpacked programs go again (about 8 MiB of RAM back; nothing of them runs any more, the kernel modules stay
+# loaded). The RAM disk itself stays mounted until power-off: the plug-in bound this boot keeps the stock file's
+# alias, its flag and its log there for as long as the radio's CarPlay runs (cable CarPlay included).
+say "== RAM: radio's /tmp $($B df -k ${R}/tmp 2>/dev/null | { read _h; read _f _t u a _r; echo "${u:-?} KiB used, ${a:-?} free"; }); ours ($T) $($B df -k $T 2>/dev/null | { read _h; read _f _t u a _r; echo "${u:-?} KiB used, ${a:-?} free"; })"
+rm -rf $X
 say "== kernel log"; dmesg >> "$L"
 say "== DONE"
 sync

@@ -114,7 +114,7 @@ The radio restarts by itself when done.
 - WCPPHONES: `b84fe32b17bd8f320f22150c8f266c8972cca9aab08aa236482c658fa45f38f2`
 - WCPPHONESREMOVE: `23a039c431eb8953f52e129cf5c81627b7c143d9f8e7334d40aca8640e51b058`
 - WCPREMOVE (also removes the button): `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
-- WCPFULL: `39fbc58e854f588637438e423818dc203900fde41ba6f7f60c67607c5775c39f` (the install package it goes on top of)
+- WCPFULL: `526716b18829482bfaa1a0e89d3c1b50031f9ed95a008c4251fa276068b012ac` (the install package it goes on top of)
 - Rebuilt 14 Dec 2026 after a review: the install and remove scripts now `sync` before each file swap; nothing else in
   these packages changed (`opt/wcpui` is byte-identical; the earlier `18f02e48…`, `fb0eb213…`, `aac608a8…` are in
   `build/packages/old/`).

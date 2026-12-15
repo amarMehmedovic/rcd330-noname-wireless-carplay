@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>IORegistryEntryChildren</key>
+	<array>
+		<dict>
+			<key>IORegistryEntryChildren</key>
+			<array>
+				<dict>
+					<key>IORegistryEntryChildren</key>
+					<array>
+						<dict>
+							<key>IORegistryEntryChildren</key>
+							<array/>
+							<key>IORegistryEntryName</key>
+							<string>USB FLASH DRIVE</string>
+							<key>USB Product Name</key>
+							<string>USB FLASH DRIVE</string>
+							<key>USB Vendor Name</key>
+							<string></string>
+							<key>idProduct</key>
+							<integer>45331</integer>
+							<key>idVendor</key>
+							<integer>4101</integer>
+							<key>locationID</key>
+							<integer>1310720</integer>
+						</dict>
+						<dict>
+							<key>IORegistryEntryChildren</key>
+							<array/>
+							<key>IORegistryEntryName</key>
+							<string>USB Optical Mouse</string>
+							<key>USB Product Name</key>
+							<string>USB Optical Mouse</string>
+							<key>USB Vendor Name</key>
+							<string></string>
+							<key>idProduct</key>
+							<integer>1024</integer>
+							<key>idVendor</key>
+							<integer>12538</integer>
+							<key>locationID</key>
+							<integer>1179648</integer>
+						</dict>
+					</array>
+					<key>IORegistryEntryName</key>
+					<string>USB2.0 HUB</string>
+					<key>USB Product Name</key>
+					<string>USB2.0 HUB</string>
+					<key>USB Vendor Name</key>
+					<string></string>
+					<key>idProduct</key>
+					<integer>29264</integer>
+					<key>idVendor</key>
+					<integer>8523</integer>
+					<key>locationID</key>
+					<integer>1048576</integer>
+				</dict>
+				<dict>
+					<key>IORegistryEntryChildren</key>
+					<array/>
+					<key>IORegistryEntryName</key>
+					<string>DISK</string>
+					<key>USB Product Name</key>
+					<string>DISK</string>
+					<key>USB Vendor Name</key>
+					<string>Realtek</string>
+					<key>idProduct</key>
+					<integer>6699</integer>
+					<key>idVendor</key>
+					<integer>3034</integer>
+					<key>locationID</key>
+					<integer>1114112</integer>
+				</dict>
+			</array>
+			<key>IORegistryEntryName</key>
+			<string>AppleT8112USBXHCI</string>
+		</dict>
+	</array>
+	<key>IORegistryEntryName</key>
+	<string>Root</string>
+</dict>
+</plist>

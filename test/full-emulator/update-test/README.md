@@ -118,6 +118,10 @@ the VIP answers. The emulated VIP never answers update messages.
   package's real `run.sh` arms the card and asks for the restart; `CARDTEST` lines show what is left for the
   next boot. Results: `docs/phones-button-research.md` §12.
 
+- Desk kit (15 Dec 2026, `scripts/desk-test.sh`): `UT_STATE=desk-state.tar UT_CARDTEST=2 UT_CARDDIR=/native-cache/desk-card
+  UT_CARDKB=8192 emu.sh layer installed --native` boots the test boot from the kit's own state file with exactly the card
+  files the kit staged (no fixed password line, no test key); the RAM disk behind the stand-in card is 100 MiB.
+
 ## Results (14 Dec 2026, WCPTEST8 with SSH and the standby grace time, native, clean state)
 
 - `layer flash …_WCPTEST8.tar --native` (no `--state`): accepted, `m_vipNeedUpdate = 0`, `tar` listed the
@@ -154,3 +158,30 @@ Results (logs and screens in `build/phase3-runs/space-guard-native/`, WCPFULL 8a
   stock md5, no `/opt/wcp`, mark `5614`, `AP_VER` 7.4.0.3.
 - Rebuilt with a 24 MiB margin (39fbc58e…, `UT_OPTFS=40`): 38544 KiB free, needed 32472 → installed, `5614-WCPF`,
   `launch.sh` stock + 2 lines. (The normal boot and WCPREMOVE above ran on 8a5e3d26…; only the margin number differs.)
+
+## Compressed programs, RAM disk, system report (15 Dec 2026, native, WCPFULL 68824558…)
+
+After the first flash on the car (31452 KiB free there, the old package needed 32472): our programs are one archive on
+flash (`/opt/wcp/programs.tar.xz`), unpacked by `run.sh` into a tmpfs of our own at `/tmp/wcp` (docs/DEVELOPING.md
+"Flash budget"). Logs, screens and the emulator's `wcp-install.txt` are in gitignored `build/phase3-runs/compressed-native/`.
+
+- **The emulator's `/bin/mount` shim ignores every mount under `/tmp`** (exit 0, nothing mounted). The shipped scripts
+  then rightly ran nothing (trigger → `wcp-test.failed`, reason on the card: first try of the card test). So with
+  `UT_CARDTEST` the layer's `/bin/mount` passes exactly `mount -t tmpfs … /tmp/wcp` to the real mount and everything
+  else to the shim. The emulator's `/tmp` is a 735 MB tmpfs (the radio's: 5 MB), so "how full is `/tmp`" is read as
+  used KiB, not from its size.
+- **Seed for a state with the right coding:** a state file holding only `opt/stdplus.ini` and `pss1/stdplus.ini` as a
+  real normal-mode ENTRY_CMD leaves them (26 lines, LF, `[CODING] BT=1 CODINGS=3 RVC=1`, `[VIP]` section), copied to
+  `update-state.tar`, then `layer flash … --state`. The updater's coding restore then writes `BT=1 CODINGS=3 RVC=1`
+  (CRLF) by itself. `desk-state.tar` and `owner-state.tar` are made this way; without the seed they get 0/0/0 and
+  the screen software shows Chinese.
+- Run 1, `UT_OPTFS=33 emu.sh layer flash …WCPFULL.tar --state --native` (seed): 31376 KiB free after the radio's own
+  items, needed 27304 (files 2728 + margin 24576) → installed, `launch.sh` stock + 2 lines, `5614-WCPF`;
+  `wcp-install.txt` on the stick with the "== system" report (11 KiB; uptime 59.4 s at the script's start, report
+  0.15 s, script end 60.1 s).
+- Run 2, normal boot of that state: FM page (English), `/pss1` `5614-WCPF`, coding 1/3/1, `run.sh` waiting for a
+  card, **no `/tmp/wcp`, no `/tmp/run`, nothing mounted**; the radio's `/tmp` holds 360 KiB (all its own).
+- Run 3, `UT_CARDTEST=2`: `boot.sh` mounted the tmpfs at 4.4 s (before `wcpbind`, which fails in the emulator as
+  always); `run.sh`: free RAM logged before/after, **17 files unpacked and checked in 1360 ms**, RAM disk 7548 KiB
+  used; load logger running as `/tmp/wcp/bin/wcpd`; no dongle → "nothing to pair". The radio's `/tmp`: still 360 KiB
+  used (ours there: the mount point and the link `/tmp/run/wcp`).

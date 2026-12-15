@@ -225,11 +225,16 @@ fill = {'@WCPTEST8_INSTALL_STEPS@': '# --- WCPTEST8 install steps (from its afte
         '@BUSYBOX_SHA256@': hashlib.sha256(blobs['opt/wcp/busybox']).hexdigest(),
         '@MANIFEST_SHA256@': hashlib.sha256(man).hexdigest(),
         '@MANIFEST_LINES@': str(len(man.decode().splitlines()))}
+# The flash budget (docs/DEVELOPING.md): the owner's radio had 31452 KiB free on its root file system after a whole
+# 5614 update; our files plus the 24 MiB kept free for the updater must fit, with room to spare.
+assert int(fill['@PAYLOAD_KB@']) <= 6144, 'our files take %s KiB on flash: more than the 6 MiB budget' % fill['@PAYLOAD_KB@']
+print('flash footprint: %s KiB; needed with the margin: %d KiB (measured free on a real radio: 31452 KiB)'
+      % (fill['@PAYLOAD_KB@'], int(fill['@PAYLOAD_KB@']) + 24576))
 after = tmpl
 for k, v in fill.items():
     assert after.count(k) == 1, k
     after = after.replace(k, v)
-assert '@' not in after.replace(steps, ''), 'placeholder left in full_after.sh'
+assert not re.search(r'@[A-Z0-9_]+@', after), 'placeholder left in full_after.sh'
 after = after.encode()
 assert after.startswith(b'#!/bin/sh\n') and b'\r' not in after
 
