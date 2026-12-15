@@ -5,15 +5,20 @@
 # intermediate WCPFULL takes opt/wcp and the steps from; it is checked only as that. Run inside the rcd330-build
 # container; the scripts run under the package-era busybox sh (ARM, via the container's ARM user-mode emulation):
 #
-#   docker run --rm -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro -w /work rcd330-build \
-#       sh package/rehearse.sh
+#   docker run --rm --tmpfs /small:size=64m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro \
+#       -w /work rcd330-build sh package/rehearse.sh
+#
+# The --tmpfs gives a small real file system for the "too little room" checks of WCPFULL (without it they FAIL).
+# WCPFULL's after-script takes our files from the package on the USB stick (/sysupdate/mntPoint/<package>, as the
+# updater mounts it); here the stick is a folder in each test root holding a link to a small stand-in package with
+# WCPFULL's wcp/ members only (all the script takes from it), or to WCPFULL itself.
 #
 # Uses the launch.sh and stdplus.ini from your update file as the radio's files (never written to the repo).
 # Prints PASS/FAIL lines and the package listing and checksums.
 set -u
 FW=${FW:-$(ls /fw/*5614*.tar | head -n1)}
 P8=build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar      # build intermediate only
-PF=build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
+PF=${PF:-build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar}
 [ -f $PF ] || { echo "FAIL no $PF (scripts/build-all.sh package)"; exit 1; }
 PR=build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar
 BBX=build/busybox-full-emulator/busybox
@@ -33,15 +38,28 @@ bad() { echo "FAIL $*"; fails=$((fails+1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 sum() { sha256sum "$1" | cut -c1-16; }
 
-# a radio root with the radio's own files and the package's opt/wcp, as the updater leaves it before
-# after_app_update.sh runs (tar -xvf <pkg> opt/wcp -C /)
-newroot() { # $1 = dir, $2 = package
+NAME=std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
+# the USB stick as WCPFULL's after-script finds it: <root>/sysupdate/mntPoint/<package> (a link) and the package's
+# name in <root>/sysupdate/update_info.ini, as the updater leaves them
+stick() { # $1 = root, $2 = package file ("" = a stick without it)
+    rm -rf $1/sysupdate; mkdir -p $1/sysupdate/mntPoint
+    printf '[Package]\nCURRENT_LANG=0\nPACK_NAME=%s\nPACK_STATUS=NEW\n' $NAME > $1/sysupdate/update_info.ini
+    case "$2" in '') ;; /*) ln -s "$2" $1/sysupdate/mntPoint/$NAME ;; *) ln -s "$PWD/$2" $1/sysupdate/mntPoint/$NAME ;; esac
+}
+# a radio root with the radio's own files, as the updater leaves it before after_app_update.sh runs, with the
+# package on its stick
+newroot() { # $1 = dir, $2 = package on the stick ("" = none)
     rm -rf $1; mkdir -p $1/opt $1/pss1 $1/pss2 $1/tmp $1/proc/sys/kernel/random
     echo boot-1 > $1/proc/sys/kernel/random/boot_id
     tar -xOf "$FW" opt/launch.sh > $1/opt/launch.sh; chmod 755 $1/opt/launch.sh
     tar -xOf "$FW" opt/stdplus.ini > $1/pss1/stdplus.ini
-    [ -n "$2" ] && tar -xf "$2" -C $1 opt/wcp
+    stick $1 "$2"
     echo "100.00 90.00" > $1/proc/uptime
+}
+wfiles() { tar -xf $PS -C $1/opt wcp; }   # our files in <root>/opt/wcp as an install leaves them (run.sh, boot.sh checks)
+# a stand-in package with a damaged copy of our files: $1 runs in the unpacked wcp/ folder; makes $W/bad.tar
+badstick() {
+    rm -rf $W/bx; mkdir -p $W/bx; tar -xf $PS -C $W/bx; (cd $W/bx/wcp && eval "$1"); tar -cf $W/bad.tar -C $W/bx wcp; rm -rf $W/bx
 }
 run() { # $1 = root, $2 = script, rest = env
     _root=$1; _script=$2; shift 2
@@ -52,12 +70,12 @@ tar -xOf "$FW" opt/stdplus.ini > $W/ini.orig
 tar -xf $P8 -C $W script/after_app_update.sh && mv $W/script/after_app_update.sh $W/install8.sh   # the intermediate's, compared below
 tar -xOf $PF script/after_app_update.sh > $W/installF.sh                     # what the radio runs after a WCPFULL copy
 printf '#!/bin/sh\nexit 0\n' > $W/after_app_update.stock.sh                 # stand-in for the radio's own after-script
-mkdir -p $W/wx && tar -xf $PF -C $W/wx opt/wcp && tar -cf $W/wcpF.tar -C $W/wx opt && rm -rf $W/wx
-PW=$W/wcpF.tar                                                               # WCPFULL's opt/wcp, as the updater unpacks it
+mkdir -p $W/wx && tar -xf $PF -C $W/wx wcp && tar -cf $W/stick.tar -C $W/wx wcp && rm -rf $W/wx
+PS=$W/stick.tar                                                              # stand-in package: WCPFULL's wcp/ members
 tar -xf $PR -C $W script/after_app_update.sh && mv $W/script/after_app_update.sh $W/remove.sh
 
 echo "== install (fresh radio): WCPFULL's after-script, the radio's own one stood in (status 0)"
-newroot $W/r1 $PW
+newroot $W/r1 $PS
 run $W/r1 $W/installF.sh
 check "launch.sh: exactly two lines of ours" '[ "$(grep -c /opt/wcp/ $W/r1/opt/launch.sh)" = 2 ]'
 check "launch.sh: the radio's lines unchanged" '[ "$(grep -v /opt/wcp/ $W/r1/opt/launch.sh)" = "$(cat $W/launch.orig)" ]'
@@ -74,50 +92,52 @@ check "install twice: stdplus.ini unchanged" '[ "$(sum $W/r1/pss1/stdplus.ini)" 
 echo "  launch.sh after install: ...$(tail -n 4 $W/r1/opt/launch.sh | od -c | tail -n 3 | head -n 2 | tr -s ' ')"
 
 echo "== install failures leave the radio's files untouched"
-newroot $W/r3 $PW
+newroot $W/r3 $PS
 printf '#!/bin/sh\nexit 1\n' > $W/stubs/mv; chmod +x $W/stubs/mv
 env -i PATH=$W/stubs:$BBPATH R=$W/r3 $SH $W/installF.sh
 rm -f $W/stubs/mv
 check "mv fails: launch.sh byte-identical" 'cmp -s $W/r3/opt/launch.sh $W/launch.orig'
 check "mv fails: stdplus.ini byte-identical" 'cmp -s $W/r3/pss1/stdplus.ini $W/ini.orig'
 check "mv fails: no temporary files left" '[ -z "$(ls $W/r3/opt/ | grep -E "\.(new|base)$")" ] && [ ! -f $W/r3/pss1/stdplus.ini.new ]'
-newroot $W/r4 $PW
+newroot $W/r4 $PS
 sed -i 1d $W/r4/opt/launch.sh; cp $W/r4/opt/launch.sh $W/launch.noshebang
 run $W/r4 $W/installF.sh
 check "launch.sh without #!/bin/sh: left alone" 'cmp -s $W/r4/opt/launch.sh $W/launch.noshebang'
-newroot $W/r5 $PW
+newroot $W/r5 $PS
 rm $W/r5/opt/launch.sh
 run $W/r5 $W/installF.sh
 check "no launch.sh: none created" '[ ! -e $W/r5/opt/launch.sh ]'
 
 echo "== install: every file is checked against the manifest first (a full /opt can leave one short)"
-check "the manifest lists every file of opt/wcp but itself, with its SHA-256" '[ "$(tar -tf $PW | grep "^opt/wcp/.*[^/]$" | grep -v MANIFEST.sha256 | sed "s#^opt/wcp/##" | sort)" = "$(tar -xOf $PW opt/wcp/MANIFEST.sha256 | cut -c67- | sort)" ] && (cd $W/r1/opt/wcp && sha256sum -c --status MANIFEST.sha256)'
-check "the install script carries the manifest's own SHA-256" 'grep -q "^MAN_SHA=$(tar -xOf $PW opt/wcp/MANIFEST.sha256 | sha256sum | cut -c1-64)$" $W/installF.sh'
-unverified() { # $1 = name, $2 = root (damaged before the run), $3 = expected launch.sh, $4 = expected stdplus.ini
+check "the manifest lists every file of wcp/ but itself, with its SHA-256" '[ "$(tar -tf $PS | grep "^wcp/.*[^/]$" | grep -v MANIFEST.sha256 | sed "s#^wcp/##" | sort)" = "$(tar -xOf $PS wcp/MANIFEST.sha256 | cut -c67- | sort)" ] && (cd $W/r1/opt/wcp && sha256sum -c --status MANIFEST.sha256)'
+check "the install script carries the manifest's own SHA-256" 'grep -q "^MAN_SHA=$(tar -xOf $PS wcp/MANIFEST.sha256 | sha256sum | cut -c1-64)$" $W/installF.sh && grep -q "^P_MAN_SHA=$(tar -xOf $PS wcp/MANIFEST.sha256 | sha256sum | cut -c1-64)$" $W/installF.sh'
+unverified() { # $1 = name, $2 = root (with a damaged stick), $3 = expected launch.sh, $4 = expected stdplus.ini
     _r=$2; _l=$3; _i=$4                 # (check's eval sees its own $1, $2)
-    run $_r $W/installF.sh
+    run $_r $W/installF.sh > $_r.out 2>&1
     check "$1: no line of ours, launch.sh as expected" 'cmp -s $_r/opt/launch.sh $_l && ! grep -q /opt/wcp/ $_r/opt/launch.sh'
     check "$1: version mark plain 5614 (stdplus.ini as expected)" 'cmp -s $_r/pss1/stdplus.ini $_i'
-    check "$1: no temporary files left" '[ -z "$(ls $_r/opt/ | grep -E "\.(new|base)$")" ] && [ ! -f $_r/pss1/stdplus.ini.new ]'
+    check "$1: nothing of ours left in /opt (no /opt/wcp), no temporary files" '[ ! -e $_r/opt/wcp ] && [ ! -e $_r/tmp/wcp-install ] && [ -z "$(ls $_r/opt/ | grep -E "\.(new|base)$")" ] && [ ! -f $_r/pss1/stdplus.ini.new ] && grep -q "NOT installed" $_r.out'
 }
-newroot $W/m1 $PW; head -c 5000 $W/m1/opt/wcp/plugin/wcpdev.so > $W/x; cat $W/x > $W/m1/opt/wcp/plugin/wcpdev.so
+badstick 'head -c 5000 plugin/wcpdev.so > x; cat x > plugin/wcpdev.so; rm x'; newroot $W/m1 $W/bad.tar
 unverified "wcpdev.so truncated" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; printf 'X' | dd of=$W/m1/opt/wcp/wcpd bs=1 seek=1000 conv=notrunc 2>/dev/null
+badstick 'printf X | dd of=wcpd bs=1 seek=1000 conv=notrunc 2>/dev/null'; newroot $W/m1 $W/bad.tar
 unverified "wcpd one byte changed" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; rm $W/m1/opt/wcp/rtk-btfw
+badstick 'rm rtk-btfw'; newroot $W/m1 $W/bad.tar
 unverified "a file missing" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; rm $W/m1/opt/wcp/MANIFEST.sha256
+badstick 'rm MANIFEST.sha256'; newroot $W/m1 $W/bad.tar
 unverified "manifest missing" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; sed -i '$d' $W/m1/opt/wcp/MANIFEST.sha256
+badstick "sed -i '\$d' MANIFEST.sha256"; newroot $W/m1 $W/bad.tar
 unverified "manifest short a line" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; head -c 100000 $W/m1/opt/wcp/busybox > $W/x; cat $W/x > $W/m1/opt/wcp/busybox
+badstick 'head -c 100000 busybox > x; cat x > busybox; rm x'; newroot $W/m1 $W/bad.tar
 unverified "our busybox truncated (no sha256sum)" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; rm $W/m1/opt/wcp/busybox
+badstick 'rm busybox'; newroot $W/m1 $W/bad.tar
 unverified "our busybox missing" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; run $W/m1 $W/installF.sh; tar -xf $PW -C $W/m1 opt/wcp
-head -c 5000 $W/m1/opt/wcp/plugin/wcpdev.so > $W/x; cat $W/x > $W/m1/opt/wcp/plugin/wcpdev.so
-unverified "installed before, then a damaged install over it: the earlier lines come out" $W/m1 $W/launch.orig $W/ini.orig
-newroot $W/m1 $PW; rm $W/m1/opt/wcp/rtk-btfw; run $W/m1 $W/installF.sh; tar -xf $PW -C $W/m1 opt/wcp; run $W/m1 $W/installF.sh
+newroot $W/m1 ""
+unverified "no package on the stick" $W/m1 $W/launch.orig $W/ini.orig
+badstick 'head -c 5000 plugin/wcpdev.so > x; cat x > plugin/wcpdev.so; rm x'
+newroot $W/m1 $PS; run $W/m1 $W/installF.sh; stick $W/m1 $W/bad.tar
+unverified "installed before, then a damaged install over it: the earlier lines and files come out" $W/m1 $W/launch.orig $W/ini.orig
+badstick 'rm rtk-btfw'; newroot $W/m1 $W/bad.tar; run $W/m1 $W/installF.sh; stick $W/m1 $PS; run $W/m1 $W/installF.sh
 check "a damaged install, then the package again (whole): same as a fresh install" '[ "$(sum $W/m1/opt/launch.sh)" = "$a" ] && [ "$(sum $W/m1/pss1/stdplus.ini)" = "$b" ]'
 
 echo "== WCPREMOVE"
@@ -136,7 +156,7 @@ run $W/r7 $W/remove.sh
 check "WCPREMOVE on a stock radio: nothing changes" 'cmp -s $W/r7/opt/launch.sh $W/launch.orig && cmp -s $W/r7/pss1/stdplus.ini $W/ini.orig'
 
 echo "== launch.sh lines (paths moved into the test root)"
-newroot $W/r8 $PW
+newroot $W/r8 $PS
 run $W/r8 $W/installF.sh
 grep /opt/wcp/ $W/r8/opt/launch.sh | sed "s#/pss2/#$W/r8/pss2/#g; s#/opt/wcp/#$W/r8/opt/wcp/#g; s#/bin/sh #$SH #g" > $W/lines.sh
 printf '#!/bin/sh\necho "$*" >> %s/wcpbind-calls\nexit 0\n' "$W" > $W/r8/opt/wcp/plugin/wcpbind
@@ -160,7 +180,7 @@ env -i PATH=$BBPATH R=$W/r8 $SH $W/lines.sh; sleep 2
 check "started 300 s after power-on: marker kept, no bind" '[ -f $W/r8/pss2/wcp/bind-next-boot ] && [ ! -f $W/wcpbind-calls ]'
 
 echo "== boot.sh watchdog and marker that cannot be deleted"
-newroot $W/r9 $PW
+newroot $W/r9 ""; wfiles $W/r9
 printf '#!/bin/sh\n[ "$1" = on ] && exec sleep 100\nexit 0\n' > $W/r9/opt/wcp/plugin/wcpbind
 mkdir -p $W/r9/pss2/wcp; echo x > $W/r9/pss2/wcp/bind-next-boot
 t0=$(date +%s); run $W/r9 $W/r9/opt/wcp/boot.sh WAIT=3; t1=$(date +%s)
@@ -172,7 +192,7 @@ run $W/r9 $W/r9/opt/wcp/boot.sh
 check "marker cannot be deleted: no bind, logged" '[ ! -f $W/wcpbind-calls ] && grep -q "could not be deleted" $W/r9/tmp/wcp/boot.log'
 
 echo "== run.sh gate (sleep, insmod, mount, reboot, dmesg are stubs here)"
-newroot $W/ra $PW
+newroot $W/ra ""; wfiles $W/ra
 mkdir -p $W/ra/card $W/ra/sys/class/net $W/ra/sys/bus/usb/devices $W/ra/opt/lib
 echo "rootfs / rootfs rw 0 0" > $W/ra/proc/mounts
 rs() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
@@ -216,6 +236,19 @@ rm -rf $W/ra/pss2/wcp; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; rm -f 
 rm -rf $W/ra/tmp/*; rm -f $W/stub-calls; rs
 check "no boot id: no marker, no restart" '! grep -q reboot $W/stub-calls 2>/dev/null && [ ! -e $W/ra/pss2/wcp/bind-next-boot ]'
 
+echo "== the package's own wcpd --load-log (the real ARM binary under user-mode emulation; it reads this machine's /proc)"
+rm -f $W/load-real.log
+$W/ra/opt/wcp/wcpd --load-log $W/load-real.log > $W/load-real.out 2>&1 &
+LP=$!
+sleep 12; t0=$(date +%s); kill $LP
+i=0; while kill -0 $LP 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+wait $LP; lrc=$?; t1=$(date +%s)
+LR=$W/load-real.log
+check "load log: start block: cpuinfo, meminfo, mounts, free space of / /opt /pss1 /pss2 /tmp, process list with RSS" 'grep -q "^== wcpd load log, pid " $LR && grep -q "^== cpuinfo: [0-9]* processor(s), .*BogoMIPS" $LR && grep -q "^== meminfo$" $LR && grep -q "^  MemTotal:" $LR && grep -q "^== mounts$" $LR && [ "$(grep -cE "^  /(opt|pss1|pss2|tmp)? ([0-9]+ [0-9]+ [0-9]+|-)$" $LR)" = 5 ] && grep -qE "^== processes: [0-9]+ \(zombies not listed\), RSS together [0-9]+ kB" $LR && grep -qE "^  [0-9]+ [0-9]+ [A-Za-z] [0-9]+ [0-9]+ wcpd$" $LR && grep -q "^== samples$" $LR'
+check "load log: after 12 s exactly one line: uptime, cpu with usr/sys/io/irq/sirq, procs, load, tasks, memory, top" '[ "$(grep -c "^load " $LR)" = 1 ] && grep -qE "^load up=[0-9.]+ cpu=[0-9.]+% usr=[0-9.]+ sys=[0-9.]+ io=[0-9.]+ irq=[0-9.]+ sirq=[0-9.]+ procs=[0-9.]+% load=[0-9.]+,[0-9.]+,[0-9.]+ tasks=[0-9]+/[0-9]+ mem_kB total=[0-9]+ free=[0-9]+ buf=[0-9]+ cached=[0-9]+( swapfree=[0-9]+/[0-9]+)? top=(-|[^ ]+)$" $LR'
+check "load log: TERM -> end line and summary (cpu and procs min/avg/max, memory, busiest processes), exit 0 within 2 s, nothing on stdout" '[ "$lrc" = 0 ] && [ $((t1-t0)) -le 2 ] && grep -q "^== end (stop signal)$" $LR && grep -q "^summary samples=1 over " $LR && grep -qE "^summary cpu min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -qE "^summary procs \(all processes together\) min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -q "^summary mem free_kB min/avg/max=" $LR && grep -q "^summary busiest processes over the log" $LR && [ ! -s $W/load-real.out ]'
+check "the package's wcpd carries the audio decoders (FFmpeg aac_fixed, libopus)" 'grep -q "FFmpeg libavcodec %u.%u.%u aac_fixed" $W/ra/opt/wcp/wcpd && grep -q "libopus 1\." $W/ra/opt/wcp/wcpd'
+
 echo "== run.sh: Wi-Fi password and stopping wcpd (TERM, up to 12 s, then KILL)"
 mkdir -p $W/ra/dev $W/ra/sys/class/bluetooth/hci0 $W/stubs2
 ln -sf /dev/urandom $W/ra/dev/urandom
@@ -233,6 +266,7 @@ mkw() { # $1 = obey|ignore (TERM)
       printf '[ "$1" = --mfi-test ] && exit 0\n'
       printf '[ "$1" = --hci-down ] && { echo "hci-down $2" >> %s/wcpd-calls; echo "$2 down"; exit 0; }\n' "$W"
       printf 'if [ "$1" = --power-watch ]; then echo "watch $2 $3" >> %s/wcpd-calls; trap "exit 0" TERM; while :; do [ -f %s/power-in ] && echo "state=$(cat %s/power-in)" > "$2"; sleep 0.2; done; fi\n' "$W" "$W" "$W"
+      printf 'if [ "$1" = --load-log ]; then echo "loadlog $2" >> %s/load-calls; echo "stand-in load log" > "$2"; trap "echo summary-stand-in >> $2; echo loadterm >> %s/load-calls; exit 0" TERM; while :; do sleep 0.2; done; fi\n' "$W" "$W"
       printf 'echo "start $*" >> %s/wcpd-calls\n' "$W"
       [ "$1" = obey ] && printf 'trap "echo term >> %s/wcpd-calls; exit 0" TERM\n' "$W" || printf 'trap "echo term >> %s/wcpd-calls" TERM\n' "$W"
       printf 'while :; do sleep 1; done\n'; } > $W/ra/opt/wcp/wcpd
@@ -274,7 +308,7 @@ tb() { # $1 = trigger text; then extra settings for the test boot. Card files ar
     # BGJ (optional): shell commands run in the background once the test's standby watcher has started (so its
     # sleeps count from the start of the test, not from boot 1)
     _t=$1; shift
-    rm -f $W/ra/card/wcp-test* $W/ra/card/wcp-result.txt $W/wcpd-calls $W/db-calls $W/net-calls $W/power-in; rm -rf $W/ra/pss2/wcp/bind-next-boot
+    rm -f $W/ra/card/wcp-test* $W/ra/card/wcp-result.txt $W/ra/card/wcp-load.txt $W/wcpd-calls $W/db-calls $W/net-calls $W/power-in $W/load-calls; rm -rf $W/ra/pss2/wcp/bind-next-boot
     printf '%s\n' "$_t" > $W/ra/card/wcp-test
     if [ -n "${BGJ:-}" ]; then
         ( i=0; until grep -q "^watch " $W/wcpd-calls 2>/dev/null || [ $i -ge 300 ]; do sleep 0.2; i=$((i+1)); done; eval "$BGJ" ) &
@@ -283,6 +317,7 @@ tb() { # $1 = trigger text; then extra settings for the test boot. Card files ar
     [ -n "${BGJ:-}" ] && wait; BGJ=
 }
 left() { pgrep -f "$W/ra/opt/wcp/(wcpd|dropbearmulti|hostapd|busybox)" >/dev/null; }
+before() { [ "$(grep -n -m1 "$1" $R1 | cut -d: -f1)" -lt "$(grep -n -m1 "$2" $R1 | cut -d: -f1)" ] 2>/dev/null; }
 R1=$W/ra/card/wcp-result.txt
 AK=$W/ra/pss2/wcp/ssh/authorized_keys
 rm -rf $W/ra/pss2/wcp/ssh
@@ -296,6 +331,8 @@ check "SSH: dropbear on 192.168.43.1:22 only, keys from /pss2/wcp/ssh, no forwar
 check "SSH: stopped at the end with the rest, logged, nothing left running" 'grep -q "^dbterm$" $W/db-calls && grep -q "SSH: stopped (end of the test)" $R1 && ! left'
 check "standby watcher started (wcpd --power-watch with wcp-vmf), translator told the power file, stopped at the end" 'grep -q "^watch $W/ra/tmp/wcp/power $W/ra/opt/wcp/wcp-vmf$" $W/wcpd-calls && grep -q "^WCP_POWER_FILE=$W/ra/tmp/wcp/power$" $W/ra/tmp/run/wcp/ap.env && grep -q "standby watcher stopped (last state: awake)" $R1'
 check "end of the test: Bluetooth switched off" 'grep -q "^hci-down hci0$" $W/wcpd-calls && grep -q "bluetooth: hci0 down" $R1'
+check "load log: started once in the test boot with /tmp/wcp/load.log, before the modules and the dongle steps" '[ "$(grep -c "^loadlog " $W/load-calls)" = 1 ] && grep -q "^loadlog $W/ra/tmp/wcp/load.log$" $W/load-calls && before "load log started (pid" "== i2c" && before "load log started (pid" "loading arc4"'
+check "load log: stopped with TERM after the end of the test (wcpd stopped first), its summary on the card as wcp-load.txt" 'grep -q "^loadterm$" $W/load-calls && before "end of the test" "load log stopped (summary" && before "wcpd stopped after" "load log stopped (summary" && [ "$(cat $W/ra/card/wcp-load.txt)" = "$(printf "stand-in load log\nsummary-stand-in")" ] && ! left'
 tb "mypassword1"
 check "SSH: second test keeps the host key (no new one)" '[ "$(grep -c "key dropbearkey -t" $W/db-calls)" = 0 ] && grep -q "^dropbear " $W/db-calls'
 rm $W/ra/card/wcp-ssh-key.pub; tb "mypassword1"
@@ -311,6 +348,18 @@ rm -f $W/ra/card/wcp-ssh-off
 rm -rf $W/ra/sys/class/net/wlan0; tb "mypassword1"
 check "SSH: no access point (no wlan0): no SSH, said so" '! grep -q "^dropbear " $W/db-calls 2>/dev/null && grep -q "SSH: needs the access point" $R1'
 mkdir -p $W/ra/sys/class/net/wlan0
+echo "== run.sh without the dongle (no wlan0, no hci0): the test still runs its full time, with the load log"
+rm -rf $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0
+rm -f $W/load-calls $R1 $W/ra/card/wcp-load.txt $W/load-mid.txt $W/np-time
+# in the background: note when the test boot's rounds begin, and take a copy of the card's wcp-load.txt 2.5 s later
+( i=0; until grep -q "nothing to pair" $R1 2>/dev/null || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done; date +%s > $W/np-time
+  sleep 2.5; cp $W/ra/card/wcp-load.txt $W/load-mid.txt 2>/dev/null ) &
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=4; t1=$(date +%s); wait
+check "no dongle: said so, no wcpd, no watcher, no access point, no SSH" 'grep -q "no Wi-Fi access point and no Bluetooth (no dongle?): nothing to pair" $R1 && [ ! -f $W/wcpd-calls ] && ! grep -q "standby watcher" $R1 && [ ! -f $W/net-calls ] && [ ! -f $W/db-calls ]'
+check "no dongle: the rounds still run (4 x 1 s here; 40 x 30 s on the radio), then the normal end" '[ $((t1-$(cat $W/np-time))) -ge 4 ] && before "nothing to pair" "end of the test" && grep -q "== DONE" $R1'
+check "no dongle: load log started, stopped with TERM after the end, summary copied to the card, nothing left running" '[ "$(grep -c "^loadlog $W/ra/tmp/wcp/load.log$" $W/load-calls)" = 1 ] && grep -q "^loadterm$" $W/load-calls && before "end of the test" "load log stopped (summary" && grep -q "^summary-stand-in$" $W/ra/card/wcp-load.txt && ! left'
+check "no dongle: wcp-load.txt is on the card already during the rounds, not only at the end" 'grep -q "^stand-in load log$" $W/load-mid.txt && ! grep -q summary-stand-in $W/load-mid.txt'
+mkdir -p $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0
 
 # standby: the watcher stand-in copies $W/power-in into run.sh's power file; times in whole seconds (TICK=1)
 BGJ='sleep 1; echo standby > $W/power-in'; t0=$(date +%s); tb "mypassword1" STEP=1 TICK=1 ROUNDS=9 WCP_STANDBY_GRACE=3; t1=$(date +%s)
@@ -346,16 +395,17 @@ ui() { tar -xf $PP -C $1 opt/wcpui; }                   # as the updater does: t
 stock() { cmp -s $1/opt/launch.sh $W/launch.orig && cmp -s $1/pss1/stdplus.ini $W/ini.orig; }
 gone() { [ ! -e $1/opt/wcp ] && [ ! -e $1/opt/wcpui ] && [ ! -e $1/pss2/wcp ] && [ ! -e $1/pss2/wcpui ]; }
 # A WCPFULL flash over an installed radio: the updater unpacks the update file's own opt/launch.sh (so every line we
-# added is gone) and opt/wcp, the radio's own after-script runs (stood in), then the wireless steps. /opt/wcpui and
+# added is gone), the radio's own after-script runs (stood in), then ours (old /opt/wcp out, our files from the stick
+# back in, the wireless steps). /opt/wcpui and
 # /pss2/wcpui stay (the updater never deletes them), so the Phones button is off until WCPPHONES goes on again.
 # /pss1/stdplus.ini: rcS copies the reflashed /opt/stdplus.ini over it at the next start (modelled as the stock file).
 i8() { cp $W/launch.orig $1/opt/launch.sh; chmod 755 $1/opt/launch.sh; cp $W/ini.orig $1/pss1/stdplus.ini
-       tar -xf $PW -C $1 opt/wcp; run $1 $W/installF.sh; }
+       stick $1 $PS; run $1 $W/installF.sh; }
 ip() { ui $1; run $1 $W/pinstall.sh "WCPUI_SH=$SH"; }
 rall() { tar -xf $PR -C $1 opt/wcp; run $1 $W/remove.sh; }
 rp() { tar -xf $PPR -C $1 opt/wcpui; run $1 $W/premove.sh; }
 
-newroot $W/p1 $PW; run $W/p1 $W/installF.sh
+newroot $W/p1 $PS; run $W/p1 $W/installF.sh
 cp $W/p1/opt/launch.sh $W/launch.8; cp $W/p1/pss1/stdplus.ini $W/ini.8
 ip $W/p1
 check "FULL then PHONES: exactly two lines of ours" '[ "$(grep -c /opt/wcpui/ $W/p1/opt/launch.sh)" = 2 ]'
@@ -379,13 +429,13 @@ rall $W/p1
 check "FULL, PHONES, FULL again, PHONES again, then WCPREMOVE: launch.sh and stdplus.ini byte-identical to the radio's" 'stock $W/p1'
 check "... and /opt/wcp, /opt/wcpui, /pss2/wcp, /pss2/wcpui gone" 'gone $W/p1'
 
-newroot $W/p2 $PW; run $W/p2 $W/installF.sh; ip $W/p2; rall $W/p2
+newroot $W/p2 $PS; run $W/p2 $W/installF.sh; ip $W/p2; rall $W/p2
 check "FULL then PHONES, then WCPREMOVE: byte-identical, all four folders gone" 'stock $W/p2 && gone $W/p2'
-newroot $W/p6 $PW; run $W/p6 $W/installF.sh; ip $W/p6; i8 $W/p6; rall $W/p6
+newroot $W/p6 $PS; run $W/p6 $W/installF.sh; ip $W/p6; i8 $W/p6; rall $W/p6
 check "FULL, PHONES, FULL again (button off, /opt/wcpui left), then WCPREMOVE: byte-identical, all four folders gone" 'stock $W/p6 && gone $W/p6'
-newroot $W/p7 $PW; run $W/p7 $W/installF.sh; ip $W/p7; i8 $W/p7; rp $W/p7
+newroot $W/p7 $PS; run $W/p7 $W/installF.sh; ip $W/p7; i8 $W/p7; rp $W/p7
 check "FULL, PHONES, FULL again, then WCPPHONESREMOVE: launch.sh and stdplus.ini = a fresh WCPFULL install, Phones folders gone" 'cmp -s $W/p7/opt/launch.sh $W/launch.8 && cmp -s $W/p7/pss1/stdplus.ini $W/ini.8 && [ ! -e $W/p7/opt/wcpui ] && [ ! -e $W/p7/pss2/wcpui ] && [ -f $W/p7/opt/wcp/run.sh ]'
-newroot $W/p9 $PW; run $W/p9 $W/installF.sh; ip $W/p9; i8 $W/p9; ip $W/p9; rp $W/p9
+newroot $W/p9 $PS; run $W/p9 $W/installF.sh; ip $W/p9; i8 $W/p9; ip $W/p9; rp $W/p9
 check "FULL, PHONES, FULL again, PHONES again, then WCPPHONESREMOVE: = a fresh WCPFULL install" 'cmp -s $W/p9/opt/launch.sh $W/launch.8 && cmp -s $W/p9/pss1/stdplus.ini $W/ini.8 && [ ! -e $W/p9/opt/wcpui ]'
 rall $W/p9
 check "... then WCPREMOVE: byte-identical, all four folders gone" 'stock $W/p9 && gone $W/p9'
@@ -559,7 +609,7 @@ check "WCPPHONES holds exactly libwcpui.so, libwcpui-hmi.so, check.sh" '[ "$(tar
 check "WCPREMOVE: its script ends with after_remove.sh, word for word" '[ "$(tail -n +2 package/after_remove.sh)" = "$(tail -n $(($(grep -c "" package/after_remove.sh) - 1)) $W/remove.sh)" ]'
 check "... which is the old remover's but for the sync before each mv and the 5614-WCPF mark (WCPFULL)" '[ "$(tail -n +2 $W/remove.old.sh)" = "$(tail -n +2 package/after_remove.sh | sed -e "s/{ sync; mv \(.*\); }/mv \1/" -e "s/|CUSTM_\(PQ\|MQB\)=5614-WCPF//" -e "s/takes WCPTEST7, WCPTEST8 or WCPFULL.s wireless part off/takes WCPTEST7 or WCPTEST8 off/" -e "s/(5614-WCPT, 5614-WCP8 or 5614-WCPF -> 5614)/(5614-WCPT or 5614-WCP8 -> 5614)/")" ]'
 check "WCPREMOVE: lists only opt/wcp, as before" '[ "$(tar -xOf $PR config.txt | sha256sum)" = "$(tar -xOf $PRO config.txt | sha256sum)" ] && [ "$(tar -tf $PR)" = "$(tar -tf $PRO)" ]'
-check "WCPFULL holds the manifest, and its install script has no placeholder left (nor the intermediate's)" 'tar -tf $PF | grep -qx opt/wcp/MANIFEST.sha256 && ! grep -q "@MANIFEST" $W/installF.sh && ! grep -q "@MANIFEST" $W/install8.sh'
+check "WCPFULL holds the manifest under wcp/ and no opt/wcp member; no placeholder left in its install script (nor the intermediate's)" 'tar -tf $PF | grep -qx wcp/MANIFEST.sha256 && ! tar -tf $PF | grep -q "^opt/wcp" && ! grep -q "@[A-Z0-9_]*@" $W/installF.sh && ! grep -q "@MANIFEST" $W/install8.sh'
 
 echo "== package"
 check "WCPREMOVE: only config.txt, opt/stdplus.ini, script/, opt/wcp/removing" '[ -z "$(tar -tf $PR | grep -vE "^(config.txt|opt/stdplus.ini|script/.*|opt/|opt/wcp/|opt/wcp/removing)$")" ]'
@@ -567,7 +617,6 @@ check "WCPREMOVE: config.txt every flag 0 but middleware, only opt/wcp" '[ "$(ta
 check "WCPREMOVE: stdplus.ini = the update file's with only AP_VER changed (7.4.9.9)" '[ "$(tar -xOf $PR opt/stdplus.ini | diff - $W/ini.orig | grep -c "^[<>]")" = 2 ] && tar -xOf $PR opt/stdplus.ini | grep -q "^AP_VER=7.4.9.9"'
 echo "WCPREMOVE listing:"; tar -tf $PR | sed 's/^/  /'
 echo "== WCPFULL (the whole 5614 update plus the wireless files; the radio's own scripts unchanged)"
-PF=build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
 if [ ! -f $PF ]; then echo "  (no $PF: package/build_full.py; WCPFULL checks skipped)"; else
 mkdir -p $W/f
 tar -xOf "$FW" opt/stdplus.ini > $W/f/ini.stock; tar -xOf $PF opt/stdplus.ini > $W/f/ini.full
@@ -576,8 +625,9 @@ tar -xOf $PF script/after_app_update.sh > $W/f/after.sh
 python3 package/build_full.py --compare "$FW" $PF > $W/f/compare.txt 2>&1; cmprc=$?
 check "member by member: every stock member, same order, end-of-archive the same" '[ $cmprc = 0 ] && grep -q "^stock members in the same order: yes; stock members missing: 0" $W/f/compare.txt'
 check "... only opt/stdplus.ini (data) and script/after_app_update.sh (size, data) changed" '[ "$(grep "^changed" $W/f/compare.txt | awk "{print \$2}" | tr "\n" " ")" = "opt/stdplus.ini script/after_app_update.sh " ] && grep "^changed  opt/stdplus.ini" $W/f/compare.txt | grep -qv "header"'
-check "... added: opt/wcp/ (as in WCPTEST8) and script/after_app_update.stock.sh, nothing else" '[ -z "$(grep "^added" $W/f/compare.txt | awk "{print \$2}" | grep -vE "^(opt/wcp/.*|script/after_app_update.stock.sh)$")" ] && [ "$(grep -c "^added    opt/wcp/" $W/f/compare.txt)" = "$(tar -tf $P8 | grep -c "^opt/wcp/")" ]'
-check "... the opt/wcp files are WCPTEST8s, byte for byte" 'for n in $(tar -tf $P8 | grep "^opt/wcp/.*[^/]$"); do [ "$(tar -xOf $P8 $n | sha256sum)" = "$(tar -xOf $PF $n | sha256sum)" ] || exit 1; done'
+check "... added: wcp/ (WCPTEST8's opt/wcp) and script/after_app_update.stock.sh, nothing else" '[ -z "$(grep "^added" $W/f/compare.txt | awk "{print \$2}" | grep -vE "^(wcp/.*|script/after_app_update.stock.sh)$")" ] && [ "$(grep -c "^added    wcp/" $W/f/compare.txt)" = "$(tar -tf $P8 | grep -c "^opt/wcp/")" ]'
+check "... the wcp/ files are WCPTEST8s opt/wcp files, byte for byte" 'for n in $(tar -tf $P8 | grep "^opt/wcp/.*[^/]$"); do [ "$(tar -xOf $P8 $n | sha256sum)" = "$(tar -xOf $PF ${n#opt/} | sha256sum)" ] || exit 1; done'
+check "the updater's own steps write nothing of ours: each [file] item (opt etc usr mirrorlink lib/firmware) and each file it takes into /sysupdate/system holds the same members as in the update file" '[ "$(tar -tf $PF | grep -E "^(opt|etc|usr|mirrorlink|lib/firmware|script|bt_ac_firm)(/|$)|^(config.txt|vipImage.bin|kernelImage|u-boot.bin|compatlist.ini)$" | grep -vx script/after_app_update.stock.sh)" = "$(tar -tf "$FW" | grep -E "^(opt|etc|usr|mirrorlink|lib/firmware|script|bt_ac_firm)(/|$)|^(config.txt|vipImage.bin|kernelImage|u-boot.bin|compatlist.ini)$")" ]'
 check "config.txt, before_app_update.sh: the update file's, byte for byte (all five flags 1; opt etc usr mirrorlink lib/firmware)" '[ "$(tar -xOf $PF config.txt | sha256sum)" = "$(tar -xOf "$FW" config.txt | sha256sum)" ] && [ "$(tar -xOf $PF script/before_app_update.sh | sha256sum)" = "$(sha256sum < $W/f/before.stock)" ] && [ "$(tar -xOf $PF config.txt | grep -c "_update:1")" = 5 ]'
 check "after_app_update.stock.sh = the update file's after_app_update.sh, byte for byte" '[ "$(tar -xOf $PF script/after_app_update.stock.sh | sha256sum)" = "$(sha256sum < $W/f/after.stock)" ]'
 check "opt/stdplus.ini: only AP_VER 7.4.0.3 -> 7.4.0.4" '[ "$(diff $W/f/ini.stock $W/f/ini.full | grep -c "^[<>]")" = 2 ] && grep -q "^AP_VER=7.4.0.4.$" $W/f/ini.full && [ "$(wc -c < $W/f/ini.stock)" = "$(wc -c < $W/f/ini.full)" ]'
@@ -585,13 +635,13 @@ sed -n '/^F=${R}\/opt\/launch.sh$/,/^# Marks the radio/p' $W/install8.sh | sed '
 sed -n '/^F=${R}\/opt\/launch.sh$/,/^# --- end of the WCPTEST8 steps/p' $W/f/after.sh | sed '$d' > $W/f/stepsF
 check "the wrapper: the radio's script first (own process, status checked), then the WCPTEST8 steps word for word" 'grep -q "^/bin/sh \"\$D/after_app_update.stock.sh\"$" $W/f/after.sh && grep -q "^ST=\$?$" $W/f/after.sh && [ "$(grep -n "after_app_update.stock.sh\"$" $W/f/after.sh | cut -d: -f1)" -lt "$(grep -n "^F=" $W/f/after.sh | cut -d: -f1)" ] && [ -s $W/f/steps8 ] && cmp -s $W/f/steps8 $W/f/stepsF'
 # a radio root as the updater leaves it before after_app_update.sh: the update file's /opt/launch.sh and
-# /opt/stdplus.ini (the package's), opt/wcp, no /pss1/stdplus.ini (deleted because "opt" is listed), the radio's
+# /opt/stdplus.ini (the package's), the package on its stick (stand-in), no /pss1/stdplus.ini (deleted because "opt" is listed), the radio's
 # other /pss1 and /pss2 files (stand-ins), and script/ with the wrapper next to a stand-in for the radio's script
 fullroot() { # $1 = dir, $2 = stand-in's exit status
-    rm -rf $1; mkdir -p $1/opt $1/pss1/config $1/pss2/app_data $1/pss2/wcp $1/script
+    rm -rf $1; mkdir -p $1/opt $1/pss1/config $1/pss2/app_data $1/pss2/wcp $1/script $1/tmp
     tar -xOf $PF opt/launch.sh > $1/opt/launch.sh; chmod 755 $1/opt/launch.sh
     cp $W/f/ini.full $1/opt/stdplus.ini
-    tar -xf $PF -C $1 opt/wcp
+    stick $1 $PS
     echo coding > $1/pss1/DIAG_PSS_CODING.pss; echo conf > $1/pss1/config/conf; echo paired > $1/pss2/app_data/x; echo key > $1/pss2/wcp/keep
     cp $W/f/after.sh $1/script/after_app_update.sh
     printf '#!/bin/sh\necho ran > %s/stock-ran\ngrep -c /opt/wcp/ %s/opt/launch.sh > %s/stock-saw-lines\nexit %s\n' $1 $1 $1 $2 > $1/script/after_app_update.stock.sh
@@ -608,8 +658,8 @@ a=$(sum $W/f1/opt/launch.sh); b=$(sum $W/f1/opt/stdplus.ini); fullrun $W/f1
 check "full install twice: launch.sh and stdplus.ini unchanged" '[ "$(sum $W/f1/opt/launch.sh)" = "$a" ] && [ "$(sum $W/f1/opt/stdplus.ini)" = "$b" ]'
 fullroot $W/f2 1; fullrun $W/f2
 check "radio's script fails (status 1): our steps skipped, launch.sh and stdplus.ini as the update file has them, status 1 passed on" '[ -f $W/f2/stock-ran ] && [ "$(cat $W/f2.rc)" = 1 ] && cmp -s $W/f2/opt/launch.sh $W/launch.orig && cmp -s $W/f2/opt/stdplus.ini $W/f/ini.full && [ ! -e $W/f2/opt/wcp/launch.sh.orig ] && pssok $W/f2'
-fullroot $W/f3 0; printf x >> $W/f3/opt/wcp/wcpd; fullrun $W/f3
-check "a damaged opt/wcp file: no line of ours, mark plain 5614 (AP_VER still put back)" '[ "$(grep -c /opt/wcp/ $W/f3/opt/launch.sh)" = 0 ] && grep -q "^CUSTM_PQ=5614.$" $W/f3/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" $W/f3/opt/stdplus.ini && pssok $W/f3'
+badstick 'printf x >> wcpd'; fullroot $W/f3 0; stick $W/f3 $W/bad.tar; fullrun $W/f3
+check "a damaged file of ours: nothing of ours in /opt, no line of ours, mark plain 5614 (AP_VER still put back)" '[ ! -e $W/f3/opt/wcp ] && [ "$(grep -c /opt/wcp/ $W/f3/opt/launch.sh)" = 0 ] && grep -q "^CUSTM_PQ=5614.$" $W/f3/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" $W/f3/opt/stdplus.ini && pssok $W/f3'
 fullroot $W/f4 0; cp $W/ini.orig $W/f4/pss1/stdplus.ini; (cd $W/f4 && find pss1 pss2 -type f | grep -v "^pss1/stdplus.ini$" | sort | xargs md5sum) > $W/f4.pss.md5; fullrun $W/f4
 check "/pss1/stdplus.ini still there (the updater could not delete it): only its CUSTM lines change" '[ "$(diff $W/ini.orig $W/f4/pss1/stdplus.ini | grep -c "^[<>]")" = 4 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" $W/f4/pss1/stdplus.ini && pssok $W/f4'
 fullroot $W/f5 0; tar -xOf "$FW" script/after_app_update.sh | sed "s#/pss2/#$W/f5/pss2/#g; s#/race/#$W/f5/race/#g" > $W/f5/script/after_app_update.stock.sh
@@ -620,6 +670,49 @@ mkdir -p $W/f1/pss2/wcp; cp -p $W/f1/opt/stdplus.ini $W/f1/pss1/stdplus.ini   # 
 run $W/f1 $W/remove.sh
 check "WCPREMOVE after WCPFULL: launch.sh = the update file's, byte for byte; /opt/wcp and /pss2/wcp gone" 'cmp -s $W/f1/opt/launch.sh $W/launch.orig && [ ! -e $W/f1/opt/wcp ] && [ ! -e $W/f1/pss2/wcp ]'
 check "WCPREMOVE after WCPFULL: version mark back to 5614 (CRLF kept), every other line unchanged" 'grep -q "^CUSTM_PQ=5614.$" $W/f1/pss1/stdplus.ini && grep -q "^CUSTM_MQB=5614.$" $W/f1/pss1/stdplus.ini && ! grep -q "=5614-WCP" $W/f1/pss1/stdplus.ini && [ "$(grep -v "^CUSTM_" $W/f1/pss1/stdplus.ini)" = "$(grep -v "^CUSTM_" $W/f1/opt/stdplus.ini)" ] && [ "$(grep -c "" $W/f1/pss1/stdplus.ini)" = "$(grep -c "" $W/f1/opt/stdplus.ini)" ]'
+
+echo "== WCPFULL: our files only after a space check (root file system), all or nothing"
+fullroot $W/f6 0; stick $W/f6 $PF; fullrun $W/f6
+check "the real WCPFULL on the stick: our files unpacked from it, all of them byte for byte, the two lines, mark 5614-WCPF" '[ "$(grep -c /opt/wcp/ $W/f6/opt/launch.sh)" = 2 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" $W/f6/opt/stdplus.ini && (cd $W/f6/opt/wcp && sha256sum -c --status MANIFEST.sha256) && [ "$(cd $W/f6/opt/wcp && find . -type f | grep -v "^./launch.sh.orig$" | sort)" = "$(tar -tf $PF | grep "^wcp/.*[^/]$" | sed "s#^wcp/#./#" | sort)" ]'
+check "... busybox taken into /tmp and removed again; the free space and the decision logged; note on the stick" '[ ! -e $W/f6/tmp/wcp-install ] && grep -q "free on the root file system: [0-9]* KiB; needed" $W/f6.out && grep -q "installed: /opt/wcp" $W/f6.out && grep -q "^installed: /opt/wcp" $W/f6/sysupdate/mntPoint/wcp-install.txt'
+fullroot $W/f7 0; mkdir -p $W/f7/sysupdate/mntPoint/sub; mv $W/f7/sysupdate/mntPoint/$NAME $W/f7/sysupdate/mntPoint/sub/; fullrun $W/f7
+check "package in a folder of the stick (the updater looks two levels deep): found and installed" '[ "$(grep -c /opt/wcp/ $W/f7/opt/launch.sh)" = 2 ] && [ -f $W/f7/sysupdate/mntPoint/sub/wcp-install.txt ]'
+fullroot $W/f8 0; rm -rf $W/f8/sysupdate; fullrun $W/f8
+check "no stick at all: nothing of ours, launch.sh the update file's, mark 5614, AP_VER back" '[ ! -e $W/f8/opt/wcp ] && cmp -s $W/f8/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/f8/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" $W/f8/opt/stdplus.ini && grep -q "NOT installed: no package" $W/f8.out'
+fullroot $W/f9 0; tar -xf $PS -C $W/f9/opt wcp; printf x >> $W/f9/opt/wcp/wcpd; echo old > $W/f9/opt/wcp/old-file; badstick 'rm rtk-btfw'; stick $W/f9 $W/bad.tar; fullrun $W/f9
+check "reflash over an earlier install whose new files are damaged: the old /opt/wcp goes too (no old file counts as ours)" '[ ! -e $W/f9/opt/wcp ] && cmp -s $W/f9/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/f9/opt/stdplus.ini'
+mkdir -p $W/tarfail; printf '#!/bin/sh\ncase " $* " in *" wcp -C "*) %s/bb/tar "$@"; exit 1 ;; esac\nexec %s/bb/tar "$@"\n' $W $W > $W/tarfail/tar; chmod +x $W/tarfail/tar
+fullroot $W/fa 0; env -i PATH=$W/tarfail:$BBPATH R=$W/fa $SH $W/fa/script/after_app_update.sh > $W/fa.out 2>&1
+check "unpacking our files fails half-way (tar status 1): /opt/wcp removed again, launch.sh the update file's, mark 5614" '[ ! -e $W/fa/opt/wcp ] && cmp -s $W/fa/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" $W/fa/opt/stdplus.ini && grep -q "NOT installed: unpacking" $W/fa.out'
+# Too little room: a real small file system (docker run --tmpfs /small:size=64m,exec, see the top), filled so that the
+# script measures just below or just above what it needs (our busybox also lands on it here, in <root>/tmp).
+need=$(( $(sed -n 's/^PAYLOAD_KB=//p' $W/f/after.sh) + $(sed -n 's/^MARGIN_KB=//p' $W/f/after.sh) ))
+pay=$(sed -n 's/^PAYLOAD_KB=//p' $W/f/after.sh)
+check "space rule: needs our files (PAYLOAD_KB $pay, at least the files' real size) + MARGIN_KB 24576" '[ "$(sed -n "s/^MARGIN_KB=//p" $W/f/after.sh)" = 24576 ] && [ "$pay" -ge $(( $(tar -tvf $PF | grep " wcp/" | awk "{s+=\$3} END {print int(s/1024)}") )) ]'
+if [ -d /small ] && [ "$(df -P -k /small | awk 'NR==2 {print $2}')" -ge $((need + 16384)) ]; then
+    avail() { df -P -k /small | awk 'NR==2 {print $4}'; }
+    lowroot() { # $1 = root on /small, $2 = KiB the script should find above (+) or below (-) what it needs
+        rm -rf /small/*; fullroot $1 0
+        dd if=/dev/zero of=/small/fill bs=1024 count=$(( $(avail) - need - $2 - 300 )) 2>/dev/null
+        fullrun $1
+    }
+    lowroot /small/r -2048
+    check "too little room (2 MiB short of files + margin, the files alone would fit): nothing of ours, launch.sh the update file's, mark 5614, AP_VER back" '[ ! -e /small/r/opt/wcp ] && [ ! -e /small/r/tmp/wcp-install ] && cmp -s /small/r/opt/launch.sh $W/launch.orig && grep -q "^CUSTM_PQ=5614.$" /small/r/opt/stdplus.ini && grep -q "^CUSTM_MQB=5614.$" /small/r/opt/stdplus.ini && grep -q "^AP_VER=7.4.0.3.$" /small/r/opt/stdplus.ini && [ "$(cat /small/r.rc)" = 0 ]'
+    check "... the reason and both numbers logged and on the stick" 'grep -q "free on the root file system: [0-9]* KiB; needed: $need KiB" /small/r.out && grep -q "NOT installed: too little room" /small/r.out && grep -q "NOT installed: too little room" /small/r/sysupdate/mntPoint/wcp-install.txt'
+    cp -p /small/r/opt/launch.sh $W/low.launch; cp -p /small/r/opt/stdplus.ini $W/low.ini; mkdir -p /small/r/pss1 /small/r/pss2/wcp; cp -p /small/r/opt/stdplus.ini /small/r/pss1/stdplus.ini
+    run /small/r $W/remove.sh
+    check "... WCPREMOVE afterwards changes nothing (launch.sh, mark 5614)" 'cmp -s /small/r/opt/launch.sh $W/low.launch && grep -q "^CUSTM_PQ=5614.$" /small/r/pss1/stdplus.ini'
+    lowroot /small/r 2048
+    check "just enough room (2 MiB over): installed, the two lines, mark 5614-WCPF" '[ "$(grep -c /opt/wcp/ /small/r/opt/launch.sh)" = 2 ] && grep -q "^CUSTM_PQ=5614-WCPF.$" /small/r/opt/stdplus.ini && (cd /small/r/opt/wcp && sha256sum -c --status MANIFEST.sha256)'
+    rm -rf /small/*
+else
+    bad "too-little-room checks: no /small of at least $((need + 16384)) KiB (docker run --tmpfs /small:size=64m,exec, see the top)"
+fi
+# The shipped script reads no setting from outside but R (the test root): every other name it uses is set in it.
+grep -v '^ *#' $W/f/after.sh | grep -o '\$[{]*[A-Za-z_][A-Za-z_0-9]*' | sed 's/^\$[{]*//' | sort -u > $W/f/used
+{ grep -v '^ *#' $W/f/after.sh | grep -oE '(^|[^A-Za-z_0-9$])[A-Za-z_][A-Za-z_0-9]*=' | sed -E 's/^[^A-Za-z_]//; s/=$//'
+  grep -v '^ *#' $W/f/after.sh | grep -oE '(for|read( -r)?) [A-Za-z_][A-Za-z_0-9 ]*' | sed -E 's/^(for|read( -r)?) //' | tr ' ' '\n'; } | sort -u > $W/f/set
+check "the shipped after-script takes no setting from outside but R (no test switch in it)" '[ "$(comm -23 $W/f/used $W/f/set | tr "\n" " ")" = "R " ]'
 fi
 
 sha256sum build/packages/*.tar

@@ -42,9 +42,42 @@ sources, as these licences require.
 | musl 1.2.4 | MIT | statically linked into the programs above |
 | Rust crates (RustCrypto `ed25519-dalek`, `x25519-dalek`, `chacha20poly1305`, `hkdf`, `sha1`, `sha2`, `aes`, `ctr`; `num-bigint`; `libc`; see `wcpd/Cargo.lock`) | MIT or Apache-2.0 (and BSD-3-Clause for the dalek crates) | statically linked into `wcpd` |
 | Realtek Bluetooth firmware `rtl8821c_fw.bin`, `rtl8821c_config.bin` (linux-firmware) | Realtek's firmware licence in linux-firmware (redistributable, not GPL) | `/opt/wcp/` |
-| FFmpeg 9.0.3, only the fixed-point AAC decoder `aac_fixed` | LGPL-2.1-or-later (built without `--enable-gpl`/`--enable-nonfree`) | optional audio build of `wcpd` (`scripts/build-all.sh codecs wcpd_audio`); in no package yet |
-| libopus 1.6.1 (fixed point) | BSD-3-Clause | optional audio build of `wcpd`; in no package yet |
+| FFmpeg 9.0.3, only the fixed-point AAC decoder `aac_fixed` (libavcodec + libavutil) | LGPL-2.1-or-later (built without `--enable-gpl`/`--enable-nonfree`) | statically linked into `wcpd` (`/opt/wcp/wcpd`, since 15 Dec 2026); see "Audio decoders" below |
+| libopus 1.6.1 (fixed point) | BSD-3-Clause | statically linked into `wcpd` (`/opt/wcp/wcpd`); see "Audio decoders" below |
 | FreeType 2.4.8 headers | FreeType Licence (FTL) or GPL-2.0 | headers only, to compile the Phones add-on against the radio's own FreeType library (the library itself is the radio's and is not shipped) |
+
+## Audio decoders: exact sources and build settings
+
+The `wcpd` in the packages (`/opt/wcp/wcpd`, built as `build/out/wcpd-audio` by `scripts/build-all.sh codecs
+wcpd_audio`) statically links FFmpeg's fixed-point AAC decoder and libopus, through the small C file
+`wcpd/codec/wcp_codec.c` (this project, GPL-3.0). No fdk-aac and no other GPL-incompatible code is in it.
+
+| Library | Exact source (unmodified release tarball) | SHA-256 |
+|---|---|---|
+| FFmpeg 9.0.3 | https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz (release signature checked once with FFmpeg's release key FCF986EA15E6E293A5644F10B4322F04D67658D8) | `ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da` |
+| libopus 1.6.1 | https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz | `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1` |
+
+`scripts/fetch-deps.sh codecs` downloads and checks both. No source file of either is changed. Build settings
+(`stage_codecs` in `scripts/build-all.sh`; the radio build uses the musl cross compiler with `-march=armv7-a -marm -O2`):
+
+```
+opus:   ./configure --host=arm-linux-gnueabi --enable-fixed-point --disable-shared --enable-static \
+            --disable-extra-programs --disable-doc --disable-intrinsics
+ffmpeg: ./configure --enable-cross-compile --arch=arm --target-os=linux --cross-prefix=arm-linux-gnueabi- \
+            --disable-everything --enable-decoder=aac_fixed --disable-programs --disable-doc --disable-avdevice \
+            --disable-avformat --disable-avfilter --disable-swscale --disable-swresample --disable-network \
+            --disable-autodetect --disable-asm --disable-pthreads --disable-debug --enable-static --disable-shared
+```
+
+Licences in short:
+- FFmpeg as configured here is LGPL-2.1-or-later (no `--enable-gpl`, no `--enable-nonfree`). LGPL-2.1 code may be
+  used in a GPL-3.0 program. The LGPL's relinking condition for a static library is met by the complete source of
+  `wcpd` (this repository) plus the build script: anyone can rebuild `wcpd` against a changed FFmpeg.
+- libopus is BSD-3-Clause: its copyright notice, conditions and disclaimer must go with any binary distribution.
+- The packages are built by each user from their own radio update file and are not meant to be shared. Whoever
+  does distribute a built package must offer the sources above (and those of the other shipped parts listed in
+  this file) and include the licence texts of the BSD/MIT parts (libopus, musl, hostapd, Dropbear); these are not
+  inside the package itself.
 
 ## Used for testing only (not shipped)
 

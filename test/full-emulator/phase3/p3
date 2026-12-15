@@ -101,14 +101,15 @@ wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wirele
     N=${P3_NAME-Test’s iPhone}
     # P3_AUDIO=<preset> (e.g. opus): the translator with the audio decoders (wcpd-audio) and that preset;
     # give the fake iPhone its audio sequence with P3_FAKE="--streams screen --audio-plan /opt/phase3/audio"
-    TB=wcpd; [ -n "${P3_AUDIO:-}" ] && TB=wcpd-audio
-    if wcpd_alive && ! $B grep -qxF "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N" /tmp/wcpt.env 2>/dev/null; then
+    # P3_TB=wcpd-audio: the decoder build (the one the packages ship as /opt/wcp/wcpd) also without a preset
+    TB=${P3_TB:-wcpd}; [ -n "${P3_AUDIO:-}" ] && TB=wcpd-audio
+    if wcpd_alive && ! $B grep -qxF "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N TB=$TB" /tmp/wcpt.env 2>/dev/null; then
         echo "translator runs with another test phone, name or audio preset: restarting it"; $B killall wcpd wcpd-audio 2>/dev/null; sleep 2
     fi
     if ! wcpd_alive; then
         mkdir -p $G/sys/class/net/lo $G/proc/net /tmp/wcp-state /tmp/fp-state
         ln -sf /proc/net/tcp $G/proc/net/tcp; ln -sf /proc/net/tcp6 $G/proc/net/tcp6
-        echo "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N" > /tmp/wcpt.env
+        echo "WCP_PHONE_BT=$BT WCP_AUDIO=${P3_AUDIO:-} NAME=$N TB=$TB" > /tmp/wcpt.env
         # a fresh log, so the wait below cannot see an older translator's "listening" line (run V2)
         [ -f /tmp/wcpt.out ] && $B cat /tmp/wcpt.out >> /tmp/wcpt.out.old; : > /tmp/wcpt.out
         echo "starting the translator (VMF radio side, test phone $BT, name \"$N\")"
@@ -249,6 +250,7 @@ wireless test (translator with its own VMF radio side; no digits needed):
   p3 wireless-vmf-other   a second, new phone (...:02): tap Connect
   p3 wireless-vmf-noconnect  a new phone, do not tap: the start times out once, no retry
   P3_NAME='...' p3 wireless-vmf   another name for the App-Connect tile (201:3; default "Test’s iPhone", empty: none)
+  P3_TB=wcpd-audio p3 wireless-vmf   the same with the decoder build the packages ship (no audio preset)
   p3 wlog | vlog | flog | pluglog   translator / VMF log / fake iPhone / plug-in logs     p3 wstat  status
   p3 fallback-devshim     if the dual-mode plug-in fails: restart carplayd + carplay_App with devshim
 H

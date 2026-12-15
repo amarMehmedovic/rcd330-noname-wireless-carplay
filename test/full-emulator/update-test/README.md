@@ -134,3 +134,23 @@ the VIP answers. The emulated VIP never answers update messages.
   standby watcher: 16:1 standby/wake sent with `wcp-vmf` → every transition logged, clean end
   (`build/phase3-runs/update-test-ssh/cardtest-boot2-standby.log`). The emulator's init does not reap orphans
   (many zombies, also stock ones), so a zombie `wcp-vmf` after the watcher stops is expected there.
+
+## WCPFULL's space check (15 Dec 2026, native)
+
+WCPFULL's after-script unpacks our files from the stick only if the root file system has room (`df`). The emulator's
+root is a RAM file system that reports no size, so the script would always (safely) install nothing. For the test,
+`UT_OPTFS=<MiB> emu.sh layer flash … --native` puts `/opt` on a tmpfs of its own (`pre.sh`: a copy of `/opt`, sized
+its use + `<MiB>`, bound over `/opt` before the updater starts); the shipped script runs unchanged and measures real
+numbers. Only `/opt` is modelled (`/usr`, `/lib`, `/sysupdate` stay on the RAM root). `make_state.py` takes our files
+from WCPFULL's `wcp/` folder.
+
+Results (logs and screens in `build/phase3-runs/space-guard-native/`, WCPFULL 8a5e3d26… with a 16 MiB margin (needed 24280 KiB); the 24 MiB build 39fbc58e… needs 32472 KiB, see below):
+- `UT_OPTFS=40`: `/opt` 136316 KiB used + 40960; after the radio's own items 38544 KiB free (so a same-version
+  reflash of `opt` cost about 2.4 MiB net here); needed 24280 → installed; `launch.sh` stock + 2 lines; note on the
+  stick. Normal boot (`UT_CARDTEST=1`): FM page, Software update shows `5614-WCPF`, `run.sh` armed the card and asked
+  for its restart.
+- WCPREMOVE on that state (`--state`): `launch.sh` stock md5, `/opt/wcp` and `/pss2/wcp` gone, `/pss1` back to `5614`.
+- `UT_OPTFS=20`: 18064 KiB free after the radio's items, needed 24280 → "NOT installed: too little room"; `launch.sh`
+  stock md5, no `/opt/wcp`, mark `5614`, `AP_VER` 7.4.0.3.
+- Rebuilt with a 24 MiB margin (39fbc58e…, `UT_OPTFS=40`): 38544 KiB free, needed 32472 → installed, `5614-WCPF`,
+  `launch.sh` stock + 2 lines. (The normal boot and WCPREMOVE above ran on 8a5e3d26…; only the margin number differs.)

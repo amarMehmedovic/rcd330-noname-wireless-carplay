@@ -22,6 +22,8 @@
 #   emu.sh layer flash|probe <pkg name> --native    package from the volume's build/packages; the USB stick (FAT32,
 #                                  only that .tar) is written to <native cache>/update-stick.img, start with emu.sh run
 #   emu.sh layer flash <pkg name> --state --native  starting from <native cache>/update-state.tar (probe too)
+#   UT_OPTFS=<MiB> emu.sh layer flash ... --native  /opt on a tmpfs of its own, sized its use + <MiB> (pre.sh): the
+#                                  emulator's RAM root reports no free space, WCPFULL's after-script needs a real number
 #   emu.sh layer installed --native                 normal boot from <native cache>/update-state.tar
 #   emu.sh layer none --native     plain native rootfs
 #   emu.sh state <pkg name> [console.log] --native  state from the native console log -> <native cache>/update-state.tar
@@ -143,6 +145,9 @@ layer)
         mkdir -p "$O/layer/sysupdate" "$O/layer/etc/rc.d" "$O/layer/bin" "$O/layer/sbin" "$O/layer/pss1/config" "$O/layer/test"
         [ -z "${4:-}" ] || tar -xf "$4" -C "$O/layer"
         testfiles
+        # UT_OPTFS=<MiB>: /opt on a tmpfs of its own, its used size + this headroom (pre.sh), so df gives real numbers
+        [ -z "${UT_OPTFS:-}" ] || { case "$UT_OPTFS" in *[!0-9]*) echo "UT_OPTFS: MiB" >&2; exit 1 ;; esac
+                                     echo $((UT_OPTFS * 1024)) > "$O/layer/test/optfs.kb"; echo "UT_OPTFS: $UT_OPTFS MiB headroom"; }
         cp "$HERE/flag.ini" "$O/layer/sysupdate/flag.ini"
         sed "s|^PACK_NAME=.*|PACK_NAME=$N|" "$HERE/update_info.ini" > "$O/layer/sysupdate/update_info.ini"
         if [ -n "${NATIVE_CACHE:-}" ]; then

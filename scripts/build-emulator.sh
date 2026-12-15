@@ -6,6 +6,11 @@
 #   FW=/fw/<your 5614 update>.tar scripts/build-emulator.sh
 #
 # Written from the commands used during development; the QEMU part takes ~30 minutes the first time.
+# EMU_ROOTFS_ONLY=1: only the sources and the whole-radio file system (no Linux QEMU build, no test modules), e.g. to
+# prepare a new upstream version for the native Mac emulator (docs/NATIVE-EMULATOR.md "Updating to a new upstream").
+#
+# Pinned upstream versions (15 Dec 2026): rcd330-fw ae7adf5 (Emulator Plan 5), qemu-rcd330 95c4ccd8a3 (includes our
+# two QEMU fixes). Before: rcd330-fw 5bfcd05444204f4ee209e99c21c552b289f786fc, qemu 5f2040801e9b43bfe1e1aa4d4fa7bd042cbc300b.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=$ROOT/build
@@ -18,9 +23,11 @@ mkdir -p "$E"
 
 echo "=== sources"
 [ -d "$E/rcd330-fw" ] || git clone https://github.com/dmaniaa/rcd330-fw "$E/rcd330-fw"
-git -C "$E/rcd330-fw" checkout -q 5bfcd05444204f4ee209e99c21c552b289f786fc
+FW_REV=ae7adf593c81013994bfac5cad3b50d5718beafd
+QEMU_REV=95c4ccd8a37ce5dfb52eda0252ae3ef7bb4c1490
+[ "$(git -C "$E/rcd330-fw" rev-parse HEAD)" = "$FW_REV" ] || git -C "$E/rcd330-fw" checkout -q "$FW_REV"
 [ -d "$E/qemu" ] || git clone -b rcd330 https://github.com/dmaniaa/qemu-rcd330 "$E/qemu"
-git -C "$E/qemu" checkout -q 5f2040801e9b43bfe1e1aa4d4fa7bd042cbc300b
+[ "$(git -C "$E/qemu" rev-parse HEAD)" = "$QEMU_REV" ] || git -C "$E/qemu" checkout -q "$QEMU_REV"
 # QEMU's subprojects normally download from gitlab; use the GitHub mirror of keycodemapdb instead.
 if [ ! -d "$E/qemu/subprojects/keycodemapdb/.git" ] && [ ! -f "$E/qemu/subprojects/keycodemapdb/LICENSE.BSD" ]; then
     rev=$(sed -n 's/^revision *= *//p' "$E/qemu/subprojects/keycodemapdb.wrap")
@@ -30,7 +37,9 @@ fi
 sed -i "s|^\(\s*\)subdir('fp')|\1# subdir('fp')  # test-only, needs a download|" "$E/qemu/tests/meson.build"
 
 echo "=== QEMU (radio CPU and VIP chip)"
-if [ ! -x "$E/qemu/build/qemu-system-rh850" ]; then
+if [ "${EMU_ROOTFS_ONLY:-0}" = 1 ]; then
+    echo "(skipped: EMU_ROOTFS_ONLY=1)"
+elif [ ! -x "$E/qemu/build/qemu-system-rh850" ]; then
     mkdir -p "$E/qemu/build" && cd "$E/qemu/build"
     ../configure --target-list=arm-softmmu,rh850-softmmu --disable-werror --disable-docs --disable-gtk \
         --disable-sdl --disable-tools --disable-guest-agent --disable-download >/dev/null
@@ -61,6 +70,8 @@ arm-linux-gnueabi-gcc-9 -O2 -march=armv7-a -mfpu=vfpv3 -mfloat-abi=softfp -U_TIM
 BUSYBOX_BIN="$B/busybox-full-emulator/busybox" ./tools/build_rootfs.sh --fw original-fw/std_plus_pss-6.5inch_5614_VW_PQ_ROW.tar >/dev/null
 C=build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW
 [ -f $C/rootfs.base.cpio.gz ] || cp $C/rootfs.cpio.gz $C/rootfs.base.cpio.gz
+# (an existing rootfs.base.cpio.gz is kept: after an upstream update, stage into a fresh folder or delete it first)
+if [ "${EMU_ROOTFS_ONLY:-0}" = 1 ]; then echo "=== done (EMU_ROOTFS_ONLY=1)"; exit 0; fi
 
 echo "=== test-only kernel modules (simulated Wi-Fi and Bluetooth controllers)"
 cd "$B/linux"

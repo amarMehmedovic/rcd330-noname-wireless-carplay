@@ -17,7 +17,12 @@ update file, member for member, header and data blocks copied byte for byte, wit
 - script/after_app_update.sh: package/full_after.sh with WCPTEST8's install steps (header: the stock one, new size).
 - script/after_app_update.stock.sh (new, right after it): the update file's after_app_update.sh, byte for byte
   (header: the stock one, new name).
-- opt/wcp/... (new, after the last opt/ member): WCPTEST8's opt/wcp members, the same files byte for byte.
+- wcp/... (new, after the last stock member): WCPTEST8's opt/wcp files, byte for byte, under the top folder wcp/,
+  which no step of the updater unpacks (its [file] items opt etc usr mirrorlink lib/firmware, and the files it takes
+  into /sysupdate/system: opt/stdplus.ini, config.txt, script/, vipImage.bin, bt_ac_firm, kernelImage, u-boot.bin,
+  compatlist.ini). The after-script unpacks them from the USB stick into /opt/wcp itself, after the radio's own
+  files are in place and only if the root file system has room for them (package/full_after.sh). The package has
+  no opt/wcp member: the updater's own "opt" step writes nothing of ours.
 config.txt (all five flags 1; [file] opt, etc, usr, mirrorlink, lib/firmware) and script/before_app_update.sh are
 the update file's. --compare prints the member-by-member comparison.
 """
@@ -167,8 +172,8 @@ for key, want in ((b'PROJECT', b'ROW'), (b'PLATFORM', b'PQ'), (b'BRAND', b'VW'))
                                                                   or 'missing', want.decode()))
 if b'std_plus_pss-6.5inch*.tar' not in data('opt/sysupdate'):
     refuse('its updater does not look for std_plus_pss-6.5inch*.tar (not the 6.5" radio)')
-if any(n.startswith('opt/wcp/') or n == 'opt/wcp/' for n in names):
-    refuse('it already has opt/wcp (a package of ours, not the stock update)')
+if any(n.rstrip('/') in ('opt/wcp', 'wcp') or n.startswith(('opt/wcp/', 'wcp/')) for n in names):
+    refuse('it already has opt/wcp or wcp/ (a package of ours, not the stock update)')
 if 'script/after_app_update.stock.sh' in get:
     refuse('it already has script/after_app_update.stock.sh (a WCPFULL, not the stock update)')
 # The update files this was tested with (in the emulator only; no file has been flashed on a car yet).
@@ -207,9 +212,25 @@ b = inst.index("# Marks the radio's software version")
 steps = inst[a:b].rstrip('\n')
 assert 'VERIFIED=1' in steps and 'stdplus' not in steps and inst[b:].count('\n') < 30
 tmpl = open(os.path.join(here, 'full_after.sh')).read()
-assert tmpl.count('@WCPTEST8_INSTALL_STEPS@') == 1 and tmpl.count('@WCPTEST8_INSTALL_STEPS@\n') == 1
-after = tmpl.replace('@WCPTEST8_INSTALL_STEPS@', '# --- WCPTEST8 install steps (from its after_app_update.sh) ---\n' + steps +
-                     '\n# --- end of the WCPTEST8 steps ---').encode()
+assert tmpl.count('@WCPTEST8_INSTALL_STEPS@') == 1 and tmpl.count('\n@WCPTEST8_INSTALL_STEPS@\n') == 1
+
+
+def entry_kb(m):     # what one entry may take on the radio: data rounded up to 4 KiB, plus 4 KiB (UBIFS compresses)
+    return (0 if m.isdir() else (m.size + 4095) // 4096 * 4) + 4
+
+
+fill = {'@WCPTEST8_INSTALL_STEPS@': '# --- WCPTEST8 install steps (from its after_app_update.sh) ---\n' + steps +
+                                    '\n# --- end of the WCPTEST8 steps ---',
+        '@PAYLOAD_KB@': str(sum(entry_kb(m) for m in wcp)),
+        '@BUSYBOX_SHA256@': hashlib.sha256(blobs['opt/wcp/busybox']).hexdigest(),
+        '@MANIFEST_SHA256@': hashlib.sha256(man).hexdigest(),
+        '@MANIFEST_LINES@': str(len(man.decode().splitlines()))}
+after = tmpl
+for k, v in fill.items():
+    assert after.count(k) == 1, k
+    after = after.replace(k, v)
+assert '@' not in after.replace(steps, ''), 'placeholder left in full_after.sh'
+after = after.encode()
 assert after.startswith(b'#!/bin/sh\n') and b'\r' not in after
 
 # new headers: ustar, like the update file's own members; metadata of the WCPTEST8 members (root, 0755)
@@ -219,9 +240,8 @@ def our_header(m):
     i.size = 0 if m.isdir() else m.size
     return i.tobuf(format=tarfile.USTAR_FORMAT)
 
-last_opt = max(k for k, n in enumerate(names) if n.startswith('opt/'))
 res = []
-for k, (n, h, d) in enumerate(stock):
+for n, h, d in stock:
     if n == 'opt/stdplus.ini':
         res.append(h + pad(ini2))
     elif n == 'script/after_app_update.sh':
@@ -229,9 +249,13 @@ for k, (n, h, d) in enumerate(stock):
         res.append(h[:-BLK] + with_name(h[-BLK:], 'script/after_app_update.stock.sh') + d)
     else:
         res.append(h + d)
-    if k == last_opt:
-        for m in wcp:
-            res.append(our_header(m) + (b'' if m.isdir() else pad(blobs[m.name])))
+PAY = {}                         # our files: opt/wcp/<f> -> wcp/<f>, after the last stock member
+for m in wcp:
+    m2 = tarfile.TarInfo(m.name[len('opt/'):])
+    m2.type, m2.mode, m2.mtime, m2.uid, m2.gid, m2.size = m.type, m.mode, m.mtime, m.uid, m.gid, m.size
+    if m.isfile():
+        PAY[m2.name] = blobs[m.name]
+    res.append(our_header(m2) + (b'' if m.isdir() else pad(blobs[m.name])))
 pkg = b''.join(res) + end
 dst = os.path.join(out, NAME)
 open(dst + '.tmp', 'wb').write(pkg)
@@ -240,5 +264,8 @@ with tarfile.open(dst) as t:   # reads back as a tar, with the intended contents
     assert t.extractfile('script/after_app_update.stock.sh').read() == data('script/after_app_update.sh')
     assert t.extractfile('script/after_app_update.sh').read() == after
     assert t.extractfile('opt/stdplus.ini').read() == ini2
-    assert all(t.extractfile(n).read() == v for n, v in blobs.items())
+    assert all(t.extractfile(n).read() == v for n, v in PAY.items())
+    assert not [n for n in t.getnames() if n.rstrip('/') == 'opt/wcp' or n.startswith('opt/wcp/')], 'opt/wcp in WCPFULL'
+    assert sorted(n.rstrip('/') for n in t.getnames() if n.rstrip('/') == 'wcp' or n.startswith('wcp/')) == \
+        sorted(m.name.rstrip('/')[len('opt/'):] for m in wcp)
 print('%s  %s' % (hashlib.sha256(pkg).hexdigest(), dst))

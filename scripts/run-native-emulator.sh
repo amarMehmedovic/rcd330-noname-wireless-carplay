@@ -68,7 +68,8 @@ C=$R/build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW
 if [ "$DRY" = 0 ] && [ "$KEEPVIP" = 0 ] && [ -f "$C/vip_dflash.bin.orig" ]; then
     cp "$C/vip_dflash.bin.orig" "$C/vip_dflash.bin"
 fi
-# Same as scripts/run-emulator.sh: keep stdin for QEMU (<&0) so typing reaches the radio's console.
+# Same as scripts/run-emulator.sh: keep stdin for QEMU (<&0) so typing reaches the radio's console (upstream has
+# had the <&0 itself since rcd330-fw ae7adf5; the first edit then matches nothing and changes nothing).
 # Second edit: RCD330_EXTRA_ARGS (word-split, no spaces inside an argument) is added to the QEMU command.
 sed -e 's|^\( *\)"\${QEMU_CMD\[@\]}" &$|\1"${QEMU_CMD[@]}" <\&0 \&|' \
     -e 's|^    -serial stdio$|    -serial stdio ${RCD330_EXTRA_ARGS:-}|' \

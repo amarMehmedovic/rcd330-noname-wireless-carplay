@@ -8,6 +8,63 @@ last part has **not yet been tried with a real device in the radio** (see "Real 
 Why: when the RTL8821CU dongle arrives, plug it into the Mac and test our drivers, Bluetooth and Wi-Fi on the
 radio's own kernel at the desk, before the car.
 
+## Version (15 Dec 2026) and updating to a new upstream
+
+Current: **rcd330-fw `ae7adf5`** (Emulator Plan 5) and **qemu-rcd330 `95c4ccd8a3`** (merge of our PR #1: both QEMU fixes
+below are upstream now). Before: rcd330-fw `5bfcd05`, qemu `5f2040801e` (+ our two patches). Rollback copies:
+`~/rcd330-native-emu-old` (Mac) and the volume folder `emulator-old-5bfcd05` (rename it back to `emulator`, and the Mac
+folder back to `~/rcd330-native-emu`; both sides together, because the layer kits compare their `rootfs.base.cpio.gz`).
+
+What the update changed for us:
+- Staging (`tools/build_rootfs.sh`): new `/sbin/init` (from `init.c`) and hal shim, both still built from source by
+  `scripts/build-emulator.sh` (checked: they differ from `tools/prebuilt/`); `/usr/bin/msc` gets a guard line for the
+  new `--pss-img` disk. The 5614 `rootfs.base.cpio.gz` therefore changed (sha256 7fdda9d6…), so the cache was staged
+  again. Unchanged: `libQtCore.so.4` is still upstream's prebuilt stand-in (as before; the 5614 update has none), busybox is ours.
+- New init: waits up to 1 s for a card on the second SD controller (persistent `/pss`, only with an `index=1` SD drive;
+  our `--sd` stays on the first) and starts a root shell on UART2 (`/dev/ttymxc1`). On 5614 nothing else holds `ttymxc1`.
+- New hal shim: `/dev/mtd5` becomes a 12 MiB file `/pss2/mtd5.bin` (RAM) when a program opens it; `BT_VER` read from the
+  `[VIP]` section.
+- `run_rcd330.sh`: `-smp` from `--smp`/`QEMU_SMP`, **default 1** (keep it: the radio is an i.MX6 Solo); `<&0` is upstream
+  now. Our edits (`RCD330_VNC`, `RCD330_BIND`, `RCD330_MEM`, `RCD330_EXTRA_ARGS`, safe tar unpack) still apply.
+- Nothing new is downloaded at build or run time (`tools/build_hmi.sh` downloads Qt/FreeType sources, but we never run it).
+
+New upstream features (not yet used by our kits):
+- **UART2 exec channel**: `scripts/native-console/boot.sh --cmd-sock /tmp/rcd330-cmd.sock` (or `run-native-emulator.sh`)
+  gives a second root shell on a Unix socket, without echo or prompt and separate from the console log. Tried: `echo …;
+  pidof hmi` answered at once. Could replace `type.py` for scripted commands (clean output, no console noise).
+- **Snapshots** (`--snapshot-img <qcow2>`, `savevm`/`loadvm`): needs `qemu-img`, which our configure leaves out
+  (`--disable-tools`), and the VIP is a second QEMU; not tried.
+- `--pss-img <file>` (persistent FAT32 `/pss1` + `/pss2` across starts, on a second USB disk LUN) and `--base-rootfs <dir>`
+  (a full NAND dump's libraries instead of upstream's stand-ins): not tried. `--pss-img` could replace `emu.sh state` for
+  update tests, but it changes the USB layout the stick test uses.
+- SMP (`--smp 2`): not for us (i.MX6 Solo).
+
+How the update was done (repeat it this way next time):
+1. In the volume, a fresh folder `emulator-next`: `git clone --reference /b/emulator/<x> --dissociate` of both upstreams
+   (branch tips = the new SHAs, so no checkout needed), `qemu/subprojects/keycodemapdb` copied from the old tree.
+2. Stage with the folder mounted as `build/emulator`:
+   `docker run … -v rcd330-build:/work/build --mount type=volume,src=rcd330-build,dst=/work/build/emulator,volume-subpath=emulator-next
+   -v ~/rcd330:/fw:ro -e EMU_ROOTFS_ONLY=1 -e FW=/fw/<5614 tar> rcd330-build scripts/build-emulator.sh` (pin the new SHAs first).
+3. `RCD330_NATIVE_DIR=~/rcd330-native-emu-new RCD330_VOLUME_EMULATOR=emulator-next scripts/build-native-emulator.sh`;
+   copy the old `vip_dflash.bin.orig` into the new cache (a fresh stage has none; also put it into the volume's cache as
+   `vip_dflash.bin`, done on 15 Dec, so that `--recopy` gets a clean flash).
+4. Test with both variables set (every script honours them; `native.sh` mounts the volume folder for the layer builds).
+5. Switch (lock held, no QEMU): rename both sides, then `rm -rf ~/rcd330-native-emu/src/qemu/build` and run the build script
+   again (meson's build folder holds absolute paths).
+
+Tests of 15 Dec 2026 (new build, 1 CPU): FM page (VNC shot); 80-character typed line intact; `P3_PASSES=M emu3.sh layer lo`
++ `p3 wireless-vmf`: 115 → Connect → 113 → 29, fake iPhone 200 frames, screen shim 200 data calls, clean end; update kit:
+WCPFULL installed (after-script status 0, launch.sh stock + 2 lines, `5614-WCPF`), then WCPREMOVE (launch.sh stock md5,
+`/opt/wcp` and `/pss2/wcp` gone, `/pss1` back to `5614`); `apply.sh wcpui`: Phones button and phone name on App-Connect;
+emulated stick hot-plug: high speed, `sda`, clean disconnect. Update kit side notes: flashed without `--state`, so
+`/pss1` had no `[VIP]` section, sysupdate saw the VIP versions as `NA` and the flag stayed `FLAG_UPDATE_HOST` (the seeded run
+of 14 Dec ended in `FLAG_UPDATE_VIP`); after WCPREMOVE `/opt/stdplus.ini` still says `5614-WCPF` (mode 755), as in the old
+emulator's run (`build/phase3-runs/wcpfull-native/logs/f3-flash-wcpremove.log`); `/pss1` is back to `5614`. Not run on
+the new build: `UT_CARDTEST`, the other `p3` words (ssh, standby, term, opus), `P3_DEVPLUG=wrap`. After the switch: FM page, typing, hot-plug, exec channel
+again from `~/rcd330-native-emu`. Not done: the Linux (Docker) QEMU build in the volume (`scripts/build-emulator.sh`
+without `EMU_ROOTFS_ONLY`, ~30 min), so `scripts/run-emulator.sh` and the Docker-only kits (`emu3.sh prepare`/`P3_ID`,
+`hmi-screen/boot_test.sh`) need that first; their `_P3`/`_T` caches are only in `emulator-old-5bfcd05`.
+
 ## Build
 
     scripts/build-native-emulator.sh            # first run: copies sources from Docker, then builds (~2 min)
@@ -18,7 +75,7 @@ files are reset to the plain rootfs only when they are copied.
 
 - Everything lives in `~/rcd330-native-emu` (outside the repo; it holds radio firmware files, never commit them).
 - Sources: copied out of the Docker volume `rcd330-build` (`emulator/qemu`, `emulator/rcd330-fw`, without the
-  Linux build folder and git history), so it is exactly the QEMU we already use. Nothing was downloaded.
+  Linux build folder and git history), so it is exactly the QEMU we already use. The copy itself downloads nothing (the volume's sources come from the two upstream git repositories, see "Version").
 - Radio files: the prepared 5614 cache (`build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW`: kernel, rootfs, VIP
   image, VIP data flash) is copied too, so no Linux staging tools are needed on the Mac. The script resets
   `rootfs.cpio.gz` to the plain `rootfs.base.cpio.gz` (same as `test/full-emulator/hmi-screen/apply.sh none`) and
@@ -32,7 +89,11 @@ files are reset to the plain rootfs only when they are copied.
 
 ### Patches
 
-One, and not to the emulator itself: QEMU's `configure` insists on a test-only Python group (setuptools,
+Our two QEMU fixes (`scripts/patches/qemu-*.patch`, see "USB speed" and "Typing") are upstream since qemu-rcd330
+`95c4ccd8a3`. The build script skips a patch that is already in (reverse dry-run passes, or its marker is in the source:
+`PSPD` in `hw/usb`, `nfree - 1` in `hw/char/imx_serial.c`), applies it to older checkouts, and stops otherwise.
+
+One more, not to the emulator itself: QEMU's `configure` insists on a test-only Python group (setuptools,
 wheel) that Homebrew's Python does not have, and `--disable-download` forbids fetching it. The build script
 turns that one `|| exit 1` into a warning (copy in `~/rcd330-native-emu/patches/01-configure-tooling-optional.patch`).
 The C code compiled with no changes and no warnings (Apple clang 21).
@@ -105,7 +166,7 @@ for it, and QEMU never set that bit, so the kernel spun forever (no `sda`, conso
 `scripts/patches/qemu-chipidea-port-speed.patch` does both: speed in PORTSC[27:26] and SRI set each frame
 (write-1-to-clear), only for the ChipIdea controller. The build script applies it (skip all our patches with
 `RCD330_NO_PATCHES=1`). Seen on 13 Dec 2026: virtual stick as `new high speed USB device`, `sda` attached,
-radio UI kept running. Not yet seen with a real device through `--usb-host`. The Docker build is unpatched.
+radio UI kept running. Not yet seen with a real device through `--usb-host`. The Docker build had neither fix before qemu `95c4ccd8a3`; with that version (once its Linux QEMU is built) it has both.
 
 14 Dec 2026, after the QEMU maintainer's review: SRI was only set while QEMU's frame timer ran, which stops when
 both USB schedules are idle (and slows to every 65 ms otherwise). Now clearing SRI starts the timer within 1 ms,
@@ -116,7 +177,7 @@ kernel clears SRI with the async schedule on, so it never hung, but it waited lo
 909–947). New build: FM page, 4 hot-plugs after 20 s idle (480 Mb/s, `sda`, shell answers), idle CPU unchanged
 (~13 %), fast-typed 85-character lines intact. Resume and suspend were not traced.
 
-**Rebuilding `~/rcd330-native-emu` with the new patch files:** take the old ones out first, or the build script
+(Obsolete since qemu `95c4ccd8a3`, kept for older checkouts.) **Rebuilding `~/rcd330-native-emu` with the new patch files:** take the old ones out first, or the build script
 stops with "patch … failed" (its "already applied?" check cannot see the old version):
 
     cd ~/rcd330-native-emu/src/qemu

@@ -3,9 +3,12 @@
 
 usage: build.py <your radio's 5614 update .tar> <folder with the built files> [output folder]
 
-The folder must hold: the nine .ko modules, hostapd, wcp-eject, busybox, wcpd, rtk-btfw, dropbearmulti (SSH),
+The folder must hold: the nine .ko modules, hostapd, wcp-eject, busybox, wcpd-audio, rtk-btfw, dropbearmulti (SSH),
 rtl8821c_fw.bin and rtl8821c_config.bin (Realtek Bluetooth firmware from linux-firmware), wcp-vmf
 (radio/vmf/build.sh) and plugin/wcpdev.so + plugin/wcpbind (plugin/build.sh).
+opt/wcp/wcpd is wcpd-audio: wcpd with the translator's audio decoders (scripts/build-all.sh codecs wcpd_audio; FFmpeg
+aac_fixed + libopus, docs/audio-format-research.md §9). Without wcp-audio.txt on the card it behaves exactly like the
+plain build (build/out/wcpd, kept for tests); the build refuses a wcpd-audio without the decoders.
 The radio's own stdplus.ini is copied from your update file with only AP_VER changed, so the
 updater accepts the package; it is never installed on the radio (only opt/wcp is listed).
 WCPTEST7 was built by the previous version of this file (git history); its package is kept as it is.
@@ -23,8 +26,13 @@ FILES = OURS + [m + '.ko' for m in MODULES] + ['hostapd', 'wcp-eject', 'busybox'
 def src(n):
     if n in OURS:
         return os.path.join(here, n)
+    if n == 'wcpd':   # the build with the audio decoders, shipped under the same name
+        return os.path.join(built, 'wcpd-audio')
     sub = os.path.join(built, 'modules', n)  # build-all.sh keeps modules in a subfolder
     return sub if os.path.exists(sub) else os.path.join(built, n)
+# The shipped wcpd must carry the decoders (the C glue's version text is only linked in with them).
+_w = open(src('wcpd'), 'rb').read()
+assert b'FFmpeg libavcodec %u.%u.%u aac_fixed' in _w and b'libopus ' in _w, src('wcpd') + ': no audio decoders in it'
 orig = tarfile.open(fw).extractfile('opt/stdplus.ini').read()
 assert orig.count(b'AP_VER=7.4.0.3') == 2, 'expected a 5614 update file (AP_VER 7.4.0.3)'
 # Same value as WCPTEST7: the package's stdplus.ini is never installed, so the radio keeps 7.4.0.3 and 7.4.9.9

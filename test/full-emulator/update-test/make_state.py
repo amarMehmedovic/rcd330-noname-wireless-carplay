@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """EMULATOR ONLY. Builds the starting state for the next update test from the console log of the last
 one (reboot-stub.sh output): the changed small files it printed as base64 (exact bytes, CR/LF kept),
-plus /opt/wcp/* and /opt/wcpui/* taken from the package that was installed. Every file is checked against the md5 the
+plus /opt/wcp/* and /opt/wcpui/* taken from the package that was installed (WCPFULL: from its wcp/ folder). Every file is checked against the md5 the
 guest printed for it after the install ("TEST-CHG +" lines); it refuses to write the state otherwise.
 
 usage: docker logs rcd330-flash 2>&1 | make_state.py <installed package .tar> <out state.tar> [<state before.tar>]
@@ -32,7 +32,9 @@ if b64:
                 files[i.name.lstrip('./')] = (t.extractfile(i).read(), i.mode)
 with tarfile.open(pkg) as t:
     for i in t.getmembers():
-        if i.isfile() and i.name.startswith(('opt/wcp/', 'opt/wcpui/')) and i.name in after and i.name not in files:
+        if i.isfile() and i.name.startswith('wcp/') and 'opt/' + i.name in after and 'opt/' + i.name not in files:
+            files['opt/' + i.name] = (t.extractfile(i).read(), 0o755)   # WCPFULL: its after-script unpacks wcp/ into /opt
+        elif i.isfile() and i.name.startswith(('opt/wcp/', 'opt/wcpui/')) and i.name in after and i.name not in files:
             files[i.name] = (t.extractfile(i).read(), 0o755)
         elif i.isfile() and i.name in after and i.name not in files:   # a whole update's own big files
             d = t.extractfile(i).read()

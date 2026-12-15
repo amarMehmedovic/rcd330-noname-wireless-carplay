@@ -24,8 +24,8 @@ carplay-iap2-core = { path = "../carplayd/rust/carplayd/crates/iap2-core" }
 
 [features]
 # The translator's audio decoders (docs/audio-format-research.md §9): FFmpeg's fixed-point AAC decoder and libopus,
-# static C libraries built by `scripts/build-all.sh codecs` (build.rs links them). Off by default: the default
-# build is the one the update packages use.
+# static C libraries built by `scripts/build-all.sh codecs` (build.rs links them). Off by default (plain build for
+# tests); the update packages ship the build with it (`scripts/build-all.sh wcpd_audio`, build/out/wcpd-audio).
 codecs = []
 
 [profile.release]

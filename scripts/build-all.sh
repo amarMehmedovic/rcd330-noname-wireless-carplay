@@ -6,9 +6,9 @@
 #
 # Output: build/out/ (built files) and build/packages/ (WCPFULL, the only install package, built from FW and the
 # intermediate WCPTEST8; WCPREMOVE; WCPPHONES + WCPPHONESREMOVE); flash/ gets WCPFULL, WCPREMOVE, WCPPHONES(REMOVE).
-# Stages can be run on their own: scripts/build-all.sh sysroot|radio|kernel|driver|userland|dropbear|wcpd|radioparts|package
-# Extra stages, never in the default run (the translator's audio decoders, not in any package yet; they do not
-# read FW, but the check below still wants it set): scripts/build-all.sh codecs wcpd_audio
+# Stages can be run on their own: scripts/build-all.sh sysroot|radio|kernel|driver|userland|dropbear|wcpd|codecs|
+# wcpd_audio|radioparts|wcpui|package. The packages ship wcpd-audio (wcpd with the translator's audio decoders, stages
+# codecs + wcpd_audio) as /opt/wcp/wcpd; the plain wcpd (stage wcpd) is kept for tests.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=$ROOT/build
@@ -156,9 +156,11 @@ stage_wcpd() {
     env -u CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABI_LINKER /usr/lib/rust-1.91/bin/cargo test -q --release 2>&1 | grep "test result"
 }
 
-# ---- audio decoders for the translator (docs/audio-format-research.md §9). Separate stages, not part of the
-# default run below: `wcpd` and the packages stay exactly as before. Run them by name:
-#   scripts/build-all.sh codecs wcpd_audio
+# ---- audio decoders for the translator (docs/audio-format-research.md §9). In the default run since 15 Dec 2026:
+# the packages ship wcpd-audio as /opt/wcp/wcpd (without wcp-audio.txt on the card it behaves like the plain wcpd).
+# Rebuilding only the decoder wcpd and the packages: scripts/build-all.sh codecs wcpd_audio package
+# Source offer (LGPL/BSD): the exact tarballs (fetch-deps.sh codecs, sha256 pinned there) and the configure lines
+# below are what goes into the package; THIRD-PARTY.md "Audio decoders" repeats them.
 # codecs: FFmpeg 9.0.3 (only the fixed-point AAC decoder `aac_fixed`; no --enable-gpl/--enable-nonfree, so
 # LGPL-2.1-or-later) and libopus 1.6.1 (fixed-point, BSD-3-Clause), from the pinned release tarballs
 # (fetch-deps.sh codecs), plus wcpd/codec/wcp_codec.c, as static libraries for the host (cargo test) in
@@ -194,9 +196,10 @@ stage_codecs() {
 }
 
 # wcpd with the decoders (cargo feature `codecs`, linked against build/codecs/arm) -> build/out/wcpd-audio, plus the
-# host tests with the feature. Its own target folder; build/out/wcpd (stage wcpd, used by the packages) is untouched.
+# host tests with the feature. Its own target folder; build/out/wcpd (stage wcpd, the plain build for tests) is untouched.
+# package/build.py ships build/out/wcpd-audio as /opt/wcp/wcpd.
 stage_wcpd_audio() {
-    log "wcpd with the audio decoders -> $OUT/wcpd-audio (not used by any package)"
+    log "wcpd with the audio decoders -> $OUT/wcpd-audio (shipped as /opt/wcp/wcpd)"
     cd "$ROOT/wcpd"
     export RUSTC_BOOTSTRAP=1 RUSTC=/usr/lib/rust-1.91/bin/rustc CARGO_TARGET_DIR="$B/wcpd-audio-target"
     export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABI_LINKER="$MUSL"
@@ -267,5 +270,6 @@ stage_package() {
 if [ $# -gt 0 ]; then
     for s in "$@"; do "stage_$s"; done
 else
-    stage_sources; stage_sysroot; stage_radio; stage_kernel; stage_driver; stage_userland; stage_dropbear; stage_wcpd; stage_radioparts; stage_wcpui; stage_package
+    stage_sources; stage_sysroot; stage_radio; stage_kernel; stage_driver; stage_userland; stage_dropbear; stage_wcpd
+    stage_codecs; stage_wcpd_audio; stage_radioparts; stage_wcpui; stage_package
 fi

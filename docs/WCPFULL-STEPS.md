@@ -1,7 +1,8 @@
 # WCPFULL: install and test wireless CarPlay (the owner sheet)
 
-**Nothing in this package has run on a real radio yet. Tested only in the emulator (14 Dec 2026).** The wireless
-test needs the RTL8821CU Wi-Fi/Bluetooth dongle.
+**Nothing in this package has run on a real radio yet. Tested only in the emulator (14–15 Dec 2026).** The wireless
+test needs the RTL8821CU Wi-Fi/Bluetooth dongle. A test **without** the dongle still measures the radio's load
+(see "Load log").
 
 Package: `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar`. It is the **only install package** of this project
 (owner's decision, 15 Dec 2026). You build it on your machine from your own 5614 update file (`scripts/build-all.sh`
@@ -54,9 +55,31 @@ files change:
 - `opt/stdplus.ini`: the version 7.4.0.3 becomes 7.4.0.4, so the radio accepts it (see below).
 - `script/after_app_update.sh`: a short wrapper. It runs the radio's own after-script first (kept unchanged as
   `after_app_update.stock.sh`). If that script fails, the wrapper stops there. If it succeeds, the wrapper:
-  1. checks every wireless file against its checksum (`MANIFEST.sha256`);
-  2. adds the two `launch.sh` lines (only if every file arrived whole);
-  3. sets the version mark and changes the version back to 7.4.0.3.
+  1. checks that the radio has room for our files (below);
+  2. copies our files from the USB stick into `/opt/wcp` and checks every one against its checksum
+     (`MANIFEST.sha256`);
+  3. adds the two `launch.sh` lines (only if every file arrived whole);
+  4. sets the version mark and changes the version back to 7.4.0.3.
+
+Our files sit in the package in a folder of their own (`wcp/`) that the radio's updater never copies. So the updater
+puts **all of the radio's own files in place first**; our files come only afterwards, from the wrapper.
+
+### If the radio has too little room
+
+The radio's programs and ours share one storage area (about 208 MiB, the radio's own files take most of it; how much
+is free on your radio is not known). Our files need about 8 MiB. The wrapper only copies them if at least
+**32 MiB** are free after the radio's own files are in place: our 8 MiB plus 24 MiB kept spare, because the radio's
+updater needs roughly 15–18 MiB there for its own safety copy at every later update (WCPREMOVE, WCPPHONES, a
+reflash), and the radio's real numbers are not known.
+
+**If the radio has too little room, our part simply isn't installed.** Nothing of ours is left behind, the start
+script stays the radio's own, and System information then shows **5614**: the radio keeps the stock 5614 software from your
+update file, only our part is missing. The same happens if the wrapper cannot find the package on the stick or a file
+of ours arrived damaged. What this changes: our files no longer take room while the updater copies the radio's own
+files. (Tested in the emulator only.)
+
+The wrapper writes a short note, `wcp-install.txt`, onto the USB stick next to the package: how much room the radio
+had, how much was needed, and whether our part went on. Please keep that file and send it along.
 
 The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update. It prints the file's checksum and
 warns loudly if it is not the file this project was tested with.
@@ -120,8 +143,11 @@ After WCPFULL (inferred from the version check; not tried from the menu):
   parked. The radio has never been restarted this way before (normally only the updater does it). If it hangs,
   switch it off and on.
 - **During the test drive** (the start after that restart) the CarPlay plug-in wrapper is active. It should pass
-  cable CarPlay through unchanged, but that is untested: **do not use the cable during the test**. The next start
-  is stock again.
+  cable CarPlay through unchanged, but that is untested on the car:
+  - **with the dongle: do not use the cable during the test**;
+  - **without the dongle** (a load-measuring drive, see "Load log"): cable CarPlay is part of what you measure, and
+    it goes through the wrapper. If cable CarPlay does not start or behaves oddly, unplug the cable, note what you
+    saw, and switch the radio off and on: the next start is stock again.
 - **Wireless may be refused on your car with nothing broken.** If the radio always has its wired-CarPlay network
   (`usb0`), our parts treat the car as "cable connected" and stay out of the way. The trip then gives logs only,
   and the logs show it.
@@ -188,16 +214,15 @@ If the plug-in could not be put in place, the test runs the listen test instead 
 
 To run again: rename `wcp-test.used` back to `wcp-test` on the card.
 
-### Sound: `wcp-audio.txt` (needs a package with the decoders; not in this one)
+### Sound: `wcp-audio.txt`
 
 CarPlay sound may be missing: the radio only takes plain (PCM) audio, and over Wi-Fi the iPhone may send compressed
-audio. The current package reads `wcp-audio.txt` but has no decoders:
-- `pcm` and `pcm-typed` can be picked (tried in the emulator only);
-- `opus` falls back to `pcm` (the log says so);
-- without the file it offers the radio's own plain-sound list (`pcm`).
+audio. This package's translator has the sound decoders built in (FFmpeg's AAC decoder and Opus; about 1.6 MB).
+They only run when you ask for them: **without `wcp-audio.txt` on the card the translator behaves exactly as
+before** (same offer to the iPhone, same session; checked on the build machine and in the emulator).
 
-A later package will carry the translator with the sound decoders (`wcpd-audio`, about 1.7 MB bigger). With it, a
-file `wcp-audio.txt` on the card picks what sound the iPhone is offered. One word in the first line:
+When to use it: if wireless CarPlay works but there is **no sound** (or the iPhone drops the session as soon as
+sound starts) with no file, put `wcp-audio.txt` on the card, one word in the first line, and run the test again:
 
 1. **`opus`, try this first.** The iPhone sends compressed sound; the translator turns it into plain sound for the
    radio, and turns the car's microphone into compressed sound for the iPhone. The same setup played music and
@@ -217,7 +242,17 @@ Siri and calls are the least certain part. In the emulator the radio's sound par
 Supported" around Siri sound, with every setting (also the plain one). Seen in the emulator only, cause unknown
 (probably its missing microphone).
 
-In `wcp-translate.txt`, the `stat` lines then carry extra fields:
+What to look for in the logs:
+- `wcp-translate.txt`, near the start of a session: `audio preset opus (from file …/wcp-audio.txt): …` names the
+  decoders. If it says `pcm`, the file was not read (name, or first word misspelled).
+- In the `stat` lines (every 2 s): `aud_in` = sound packets per second from the iPhone (0 all the time while music
+  plays = the iPhone sends no sound: try the next word); `aud_out` = microphone packets to the iPhone (only during
+  calls and Siri); `aud_bad` = sound packets that could not be used (should stay 0).
+- CPU: `wcpd=` and `carplayd=` in the `stat` lines, and `procs=` in `wcp-load.txt` (see "Load log"; the `cpu=` totals
+  can read low, explained there). Decoding should cost a few %
+  of the processor; a call (decoding plus the microphone encoder) about 10 % (estimate, never measured on the radio).
+
+With `opus`, the `stat` lines also carry:
 - `dec=decoded/failed` and `dec_us=average/max`: sound packets turned into plain sound, and the microseconds each
   one took.
 - `enc=` and `enc_us=`: the same for the microphone.
@@ -229,6 +264,44 @@ Further optional lines, each in the form `name=value` (only if asked):
 - `pcm_order=little`: if the sound plays as loud noise. It flips the byte order.
 - `prebuffer_ms=400`: if music stutters. It holds more music back. Allowed values: 40–1000; default 200.
 - `mic_bitrate=32000`: microphone quality. Allowed values: 8000–64000; default 24000.
+
+## Load log: how busy the radio is (`wcp-load.txt`)
+
+Every card test now also measures the radio itself, **with or without the dongle**: every 10 seconds one line with
+how busy the processor is, how much memory is free, and the 5 busiest programs. The measuring program reads the
+kernel's counters directly and sleeps in between; it costs far less than 1 % and writes only to the radio's memory
+(copied to the card every 30 s and at the end).
+
+**A drive without the dongle** (to measure the stock radio):
+1. SD card with an empty `wcp-test`, as for the wireless test. **No dongle.**
+2. Switch on: the radio restarts by itself after about a minute (as above).
+3. After the restart the test runs **20 minutes**, even without the dongle (it used to stop at once). Use the radio
+   as usual and note roughly when you did what, for example: 5 minutes FM, 5 minutes music from a USB stick, 5
+   minutes cable CarPlay with Maps and music (stick and cable share the one USB port; the SD card stays in its
+   slot), 5 minutes idle. Cable CarPlay during this test: see "Risks".
+4. Bring back `wcp-load.txt` and `wcp-result.txt`.
+
+What is in `wcp-load.txt`:
+- At the top, once: the processor (`cpuinfo`: model, BogoMIPS), memory (`meminfo`), the mounted file systems, free
+  space of `/`, `/opt`, `/pss1`, `/pss2`, `/tmp` (in kB: size, used, free), and every running program with its
+  memory (RSS).
+- Then one `load` line every 10 s, for example
+  `load up=612.3 cpu=37.2% usr=20.1 sys=12.0 io=1.0 irq=0.1 sirq=4.0 procs=41.5% load=1.20,0.95,0.80 tasks=2/98 mem_kB total=… free=… buf=… cached=… top=carplayd[812]:20.1%:14204k,hmi[600]:8.0%:30100k,…`
+  - `cpu=`: how busy the processor was in those 10 s (100 % = completely busy); `usr`/`sys`/`io`/`irq`/`sirq` are
+    its parts (programs, kernel, waiting for the flash, interrupts). This number comes from the kernel's timer
+    tick, and on this old kernel it can read too low: in the emulator it showed 4.6 % while one program alone used
+    7.3 %.
+  - `procs=`: the same 10 s counted from every program's own running time, added up. **Use this one** to judge how
+    busy the radio is. If `cpu=` and `procs=` differ a lot on the car, that is the tick effect (worth reporting).
+  - `load=`: the usual Linux load numbers (1, 5, 15 minutes).
+  - `mem_kB`: total, free, and what the kernel uses as buffers and cache (the 3.0 kernel has no "available").
+  - `top=`: the 5 busiest programs: name[process number]:share of the processor:memory.
+- At the end (only if the test ended normally): `summary` lines with the lowest, average and highest `cpu` and `procs`, the
+  least free memory, the highest load, and the 10 programs that used the processor most over the whole test.
+  If the radio was switched off before the 20 minutes were over, the summary is missing; the `load` lines up to the
+  last copy are still there.
+
+The numbers only mean something on the real radio (emulator numbers say nothing about it).
 
 ## SSH: log in to the radio during the test (optional)
 
@@ -295,7 +368,8 @@ Every change is written to `wcp-result.txt` (lines with `standby:`) and `wcp-pow
 
 ## What to bring back (all from the SD card)
 
-- `wcp-result.txt`, `wcp-boot.txt`, `wcp-bind.txt`, `wcp-plugin.txt`, `wcp-pairing.txt`, `wcp-translate.txt`;
+- `wcp-result.txt`, `wcp-load.txt`, `wcp-boot.txt`, `wcp-bind.txt`, `wcp-plugin.txt`, `wcp-pairing.txt`,
+  `wcp-translate.txt`;
 - `wcp-vmf.txt` (and `wcp-vmf.txt.1` if there), `wcp-wifi.txt`, `wcp-power.txt`;
 - `wcp-ssh.txt` if you used SSH; `wcp-listen.txt` with `wcp-listen`.
 
@@ -321,8 +395,9 @@ last `stat` line then has the totals in `tot=`. What to look at:
 - `write_us=avg/max`: how long one hand-over to the radio took. `gap_ms`: the longest pause between two pictures
   arriving (a stutter shows here).
 - `drop`: pictures that could not be decrypted (should be 0).
-- `cpu=`: how busy the radio's processor is in total. `wcpd=` (the translator) and `carplayd=` (the radio's CarPlay
-  program): 100 % means one full processor core. `load=`: the usual Linux load number.
+- `cpu=`: how busy the radio's processor is in total (from the kernel's timer tick: can read too low, see "Load
+  log"). `wcpd=` (the translator) and `carplayd=` (the radio's CarPlay program, both counted exactly): 100 % means
+  one full processor core. `load=`: the usual Linux load number.
 - `wifi=`: every 10 s, from the Wi-Fi driver: signal in % / the radio's send rate / the iPhone's send rate.
 - A still CarPlay screen can show low fps on its own; judge while scrolling or with Maps moving.
 - `aud_in`/`aud_out`: sound packets per second from the iPhone / microphone packets to it. `hid`: touches sent to
@@ -347,7 +422,9 @@ takes off only the button.
 
 ## Checksums (SHA-256)
 
-- WCPFULL: `42f57272b05a9866ddffaa0c40265b6c9acd866c5402f7638724a9ae87b2cc34` (from the owner's update file
+- WCPFULL: `39fbc58e854f588637438e423818dc203900fde41ba6f7f60c67607c5775c39f` (15 Dec 2026, space check: our files
+  only after the radio's own, and only if there is room; the files themselves are unchanged. The one before,
+  `fab84c02…`, is kept as `build/packages/old/WCPFULL-before-space-guard.tar`) (from the owner's update file
   `…_CarPlayCallSoundFixed.tar`, sha256 `f4e029d18bcd63211ccd0ee2c507e50cfecbb3b63622abe32057f59c1ac074a7`)
 - WCPREMOVE: `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
 - WCPPHONES / WCPPHONESREMOVE: see [WCPPHONES-STEPS.md](WCPPHONES-STEPS.md).

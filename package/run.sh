@@ -125,8 +125,9 @@ usb() {
 #   wcp-listen.txt     only with wcp-listen: the listen test                (from /tmp/wcp/probe.log)
 #   wcp-power.txt      the standby watcher: every power mode message        (from /tmp/wcp/power.log)
 #   wcp-ssh.txt        only with SSH: Dropbear's log                        (from /tmp/wcp/ssh.log)
+#   wcp-load.txt       the radio's load every 10 s, the whole test, also without a dongle (from /tmp/wcp/load.log)
 copylogs() {
-    for p in boot:boot bind:wcpbind plugin:devplugin pairing:wcpd translate:translate wifi:hostapd listen:probe power:power ssh:ssh; do
+    for p in boot:boot bind:wcpbind plugin:devplugin pairing:wcpd translate:translate wifi:hostapd listen:probe power:power ssh:ssh load:load; do
         [ -f "$T/${p#*:}.log" ] && cat "$T/${p#*:}.log" > "$C/wcp-${p%%:*}.txt" 2>/dev/null
     done
     sync
@@ -139,6 +140,26 @@ if [ -n "$PASS" ]; then
 else
     say "no Wi-Fi password could be made (random source or tools missing): the access point is not started"
 fi
+# ---- load log (docs/WCPFULL-STEPS.md "Load log"): the radio's CPU, memory and busiest processes every 10 s, for
+# the whole test, with or without the dongle (wcpd --load-log: reads /proc itself, no child processes; writes only
+# to /tmp/wcp/load.log, which copylogs puts on the card as wcp-load.txt). Stopped with TERM at the end (summary).
+rm -f $T/load.log
+$M/wcpd --load-log $T/load.log > /dev/null 2>&1 &
+LOADLOG=$!
+say "== load log started (pid $LOADLOG), every 10 s, on the card as wcp-load.txt"
+stop_load() {
+    [ -n "$LOADLOG" ] || return 0
+    kill $LOADLOG 2>/dev/null
+    n=0
+    while kill -0 $LOADLOG 2>/dev/null && [ $n -lt 5 ]; do sleep 1; n=$((n+1)); done
+    if kill -0 $LOADLOG 2>/dev/null; then
+        kill -9 $LOADLOG 2>/dev/null; say "load log did not stop within 5 s: killed (no summary)"
+    else
+        say "load log stopped (summary at the end of wcp-load.txt)"
+    fi
+    wait $LOADLOG 2>/dev/null
+    LOADLOG=
+}
 say "$(cat ${R}/proc/version)"
 say "$(cat ${R}/opt/stdplus.ini 2>/dev/null)"
 say "== space"; say "$($B df 2>&1)"; say "$(cat ${R}/proc/mounts)"
@@ -489,7 +510,10 @@ else
     say "== no hci0, pairing skipped"
 fi
 
-if [ -n "$BT$DHCP" ]; then
+# The test runs its full time also without the dongle (nothing to pair then): the load log measures the radio as it
+# is used (FM, USB music, cable CarPlay).
+DONGLE=; [ -n "$BT$DHCP" ] && DONGLE=1
+if [ -n "$DONGLE" ]; then
     if [ -x $M/wcp-vmf ]; then
         $M/wcpd --power-watch $T/power $M/wcp-vmf > $T/power.log 2>&1 &
         PW=$!
@@ -499,25 +523,31 @@ if [ -n "$BT$DHCP" ]; then
     fi
     say "pair your iPhone with RCD330 AIR now; this test runs for $(( ${ROUNDS:-40} * ${STEP:-30} / 60 )) minutes"
     TICK=${TICK:-2}
-    n=0
-    while [ $n -lt ${ROUNDS:-40} ]; do
-        s=0
-        while [ $s -lt ${STEP:-30} ]; do
-            sleep $TICK; s=$((s+TICK))
-            power_tick $TICK
-        done
-        [ -f "$C/wcp-ssh-off" ] && ssh_stop "wcp-ssh-off on the card" && SSHWANT=
-        copylogs
-        # /tmp is a 5 MB RAM disk shared with the radio's own programs: stop early if it runs low
-        free=$($B df /tmp 2>/dev/null | { read h; read fs tot used avail rest; echo "${avail:-0}"; })
-        case "$free" in ''|*[!0-9]*) free=0 ;; esac
-        if [ "$free" -lt 1024 ]; then
-            say "== /tmp has only ${free} KiB free: stopping the test early"
-            break
-        fi
-        n=$((n+1))
+else
+    say "== no Wi-Fi access point and no Bluetooth (no dongle?): nothing to pair. The test still runs $(( ${ROUNDS:-40} * ${STEP:-30} / 60 )) minutes for the load log: use the radio as usual (FM, USB music, cable CarPlay)"
+    # nothing to watch between the copies: one sleep per round (fewer processes started while the load is measured)
+    TICK=${TICK:-${STEP:-30}}
+fi
+n=0
+while [ $n -lt ${ROUNDS:-40} ]; do
+    s=0
+    while [ $s -lt ${STEP:-30} ]; do
+        sleep $TICK; s=$((s+TICK))
+        power_tick $TICK
     done
-    say "== $(cat ${R}/proc/uptime) end of the test"
+    [ -f "$C/wcp-ssh-off" ] && ssh_stop "wcp-ssh-off on the card" && SSHWANT=
+    copylogs
+    # /tmp is a 5 MB RAM disk shared with the radio's own programs: stop early if it runs low
+    free=$($B df /tmp 2>/dev/null | { read h; read fs tot used avail rest; echo "${avail:-0}"; })
+    case "$free" in ''|*[!0-9]*) free=0 ;; esac
+    if [ "$free" -lt 1024 ]; then
+        say "== /tmp has only ${free} KiB free: stopping the test early"
+        break
+    fi
+    n=$((n+1))
+done
+say "== $(cat ${R}/proc/uptime) end of the test"
+if [ -n "$DONGLE" ]; then
     ssh_stop "end of the test"
     stop_wcpd
     hci_down
@@ -526,7 +556,10 @@ if [ -n "$BT$DHCP" ]; then
         say "standby watcher stopped (last state: $PSTATE)"
     fi
     rm -f ${R}/tmp/wcp/wireless-session
-    copylogs
+fi
+stop_load
+copylogs
+if [ -n "$DONGLE" ]; then
     say "== pairing log"; cat $T/wcpd.log >> "$L" 2>/dev/null
     say "== address log"; cat $T/udhcpd.log >> "$L" 2>/dev/null
     ap_down

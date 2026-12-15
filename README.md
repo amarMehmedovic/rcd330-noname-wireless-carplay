@@ -68,7 +68,7 @@ probably sends AAC or Opus, so the translator can decode them (see [Features](#f
 | Translator + plug-in wrapper + screen messages, with a fake iPhone | Emulator: CarPlay page opens, video frames reach the radio's screen code, the phone is remembered, a cable takes over |
 | Update packages | Emulator: **installed and removed by the radio's own updater**; after removal the radio's files are byte-identical to stock |
 | Phones button | Emulator: drawn, touched and removed safely; real `wcpd` answered it |
-| Sound | Decoders built and tested off-radio; what the iPhone sends over Wi-Fi to this radio is unknown |
+| Sound | Decoders in the install package (picked with `wcp-audio.txt`), tested off-radio and in the emulator; what the iPhone sends over Wi-Fi to this radio is unknown |
 
 Not yet seen anywhere: the real dongle, a real iPhone talking to the radio, the radio's Apple authentication chip,
 the radio's video decoder, and the restart at the end of a real update.
@@ -126,7 +126,10 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 - **Phones button** (separate add-on): a list of up to 5 known phones on the App-Connect screen, to switch phones,
   forget one or add a new one.
 - **Audio presets** on the SD card (`wcp-audio.txt`): `pcm` (default), `pcm-typed`, or `opus` (decodes AAC-LC
-  media and Opus voice to PCM for the radio, and encodes the microphone to Opus).
+  media and Opus voice to PCM for the radio, and encodes the microphone to Opus). The decoders (FFmpeg `aac_fixed`,
+  libopus) are in the install package's `wcpd`; without the file it behaves exactly as before.
+- **Load log** during an SD-card test (`wcp-load.txt`): the radio's CPU, memory and busiest programs every 10 s,
+  also on a test drive without the dongle, to measure the stock radio (FM, USB music, cable CarPlay).
 - **Standby grace time:** when the car goes to standby, the session ends cleanly; Wi-Fi and Bluetooth stay up for
   a while (120 s by default, set with `wcp-standby.txt`) so a quick restart reconnects.
 - **SSH for testing only:** Dropbear runs only during an SD-card test, only on the dongle's own Wi-Fi, and only
@@ -140,6 +143,9 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
   and run first; our steps run only after the radio's after-script ended with status 0. Our part adds one folder
   and two lines to the radio's start-up script, and keeps a copy of the original. The removers and the Phones
   add-on change no kernel, bootloader, VIP or Bluetooth firmware.
+- Our files are never unpacked by the radio's updater. The after-script copies them only once all of the radio's own
+  files are in place, and only if the radio has room for them plus 24 MiB to spare; otherwise nothing of ours is
+  installed and the radio is a plain 5614 (see [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md)).
 - The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update, and warns if it is not the
   tested one.
 - Every file is checked against a checksum list before the start-up script is touched.
@@ -180,8 +186,9 @@ docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:
 ```
 
 `fetch-deps.sh` downloads the Linux 3.0 tree (i.MX6), the RTL8821CU driver, the iAP2 library and the other
-sources (versions pinned). `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in and `wcp-vmf`,
-then the packages into `flash/`. The install package WCPFULL is made by `package/build_full.py` from your update
+sources (versions pinned). `build-all.sh` builds the kernel modules, userland, `wcpd` (with the audio decoders:
+FFmpeg's `aac_fixed` and libopus, from their release tarballs), the plug-in and `wcp-vmf`, then the packages into
+`flash/`. The install package WCPFULL is made by `package/build_full.py` from your update
 file; it refuses anything but a whole 5614 6.5" VW PQ ROW update.
 
 The build reads the radio's kernel from your update file (to match symbol checksums), links the plug-in and
@@ -223,6 +230,7 @@ See [docs/NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) and [docs/DEVELOPING.md](
 | [phase3-airplay-server.md](docs/phase3-airplay-server.md) | How the radio's AirPlay server and screen software behave (emulator runs) |
 | [phase3-device-plugin.md](docs/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
 | [audio-format-research.md](docs/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
+| [alps-route-plan.md](docs/alps-route-plan.md) | Plan: the Bluetooth start over the radio's own Bluetooth module instead of the dongle's (research: [alps-bluetooth-research.md](docs/alps-bluetooth-research.md)) |
 | [phones-button-research.md](docs/phones-button-research.md) | The Phones button: research, design and test results |
 | [airplay-pair-test.md](docs/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
 | [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
@@ -355,7 +363,8 @@ wpa_supplicant (the pretend phone in tests) and Dropbear. All static, built with
   upstream (pull request under review).
 - **lvalen91** — [carplayd](https://github.com/lvalen91/carplayd) (public domain): the iAP2 library and Bluetooth
   modules `wcpd` builds on, fetched by `scripts/fetch-deps.sh`, and a protocol reference throughout.
-- **Dropbear SSH** (MIT), **FFmpeg** `aac_fixed` (LGPL-2.1-or-later), **libopus** (BSD-3-Clause), **FreeType**
+- **Dropbear SSH** (MIT), **FFmpeg** `aac_fixed` (LGPL-2.1-or-later; statically linked into `wcpd`, exact sources
+  and build settings in [THIRD-PARTY.md](THIRD-PARTY.md)), **libopus** (BSD-3-Clause), **FreeType**
   (headers only; FTL or GPL-2.0), **Linux**, the **RTL8821CU driver** and **busybox** (GPL-2.0), **hostapd**
   (BSD-3-Clause), **musl** (MIT), and the RustCrypto crates (MIT/Apache-2.0).
 - Full list with what is used where: [THIRD-PARTY.md](THIRD-PARTY.md).

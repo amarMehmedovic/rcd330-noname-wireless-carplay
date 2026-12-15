@@ -12,6 +12,9 @@
 NATIVE_ID=std_plus_pss-6.5inch_5614_VW_PQ_ROW
 NATIVE_DIR=${RCD330_NATIVE_DIR:-$HOME/rcd330-native-emu}
 NATIVE_HOST_CACHE=$NATIVE_DIR/src/rcd330-fw/build/cache/$NATIVE_ID
+# RCD330_VOLUME_EMULATOR=<folder>: the container sees that folder of the volume as build/emulator (e.g. emulator-next
+# while a new upstream emulator is tested beside the current one; pair it with RCD330_NATIVE_DIR). Default: emulator.
+NATIVE_VOLEMU=${RCD330_VOLUME_EMULATOR:-emulator}
 
 # Mac side: refuse while a native emulator runs (a running QEMU has already read its rootfs, but the next start,
 # maybe someone else's, would get the new one). NATIVE_FORCE=1 overrides.
@@ -46,9 +49,11 @@ native_in_docker() {
     re_ut=; [ ! -d "$ROOT/build/re/update-test" ] || re_ut="$ROOT/build/re/update-test"
     re_hs=; [ ! -d "$ROOT/build/re/hmi-screen" ] || re_hs="$ROOT/build/re/hmi-screen"
     re_p3=; [ ! -d "$ROOT/build/re/phase3" ] || re_p3="$ROOT/build/re/phase3"
-    docker run --rm -v "$ROOT":/work -v rcd330-build:/work/build -v "$NATIVE_HOST_CACHE":/native-cache -w /work \
+    case "$NATIVE_VOLEMU" in ''|*[!A-Za-z0-9._-]*) echo "RCD330_VOLUME_EMULATOR: one folder name" >&2; exit 1 ;; esac
+    vol_emu=; [ "$NATIVE_VOLEMU" = emulator ] || vol_emu="type=volume,src=rcd330-build,dst=/work/build/emulator,volume-subpath=$NATIVE_VOLEMU"
+    docker run --rm -v "$ROOT":/work -v rcd330-build:/work/build ${vol_emu:+--mount "$vol_emu"} -v "$NATIVE_HOST_CACHE":/native-cache -w /work \
         ${re_ph:+-v "$re_ph":/re-phones:ro} ${re_ut:+-v "$re_ut":/re-update-test:ro} ${re_hs:+-v "$re_hs":/re-hmi-screen:ro} ${re_p3:+-v "$re_p3":/re-phase3:ro} \
-        -e NATIVE_CACHE=/native-cache -e P3_PASSES -e P3_DEVPLUG -e WCPUI_VARIANT -e WCPUI_SEED -e WCPUI_NOSOCK -e WCPUI_PHONES -e WCPUI_P3 -e WCPUI_BADICON -e UT_WCPUI -e UT_CARDTEST -e UT_STANDBY rcd330-build "$@"
+        -e NATIVE_CACHE=/native-cache -e P3_PASSES -e P3_DEVPLUG -e WCPUI_VARIANT -e WCPUI_SEED -e WCPUI_NOSOCK -e WCPUI_PHONES -e WCPUI_P3 -e WCPUI_BADICON -e UT_WCPUI -e UT_CARDTEST -e UT_STANDBY -e UT_OPTFS rcd330-build "$@"
     touch "$NATIVE_HOST_CACHE/rootfs.cpio.gz"   # newer than every staging dependency, seen from the Mac
     ls -l "$NATIVE_HOST_CACHE/rootfs.base.cpio.gz" "$NATIVE_HOST_CACHE/rootfs.cpio.gz"
 }

@@ -71,7 +71,11 @@ iPhone makes the translator end its session and stay silent.
 
 Sound: the radio's 210.81 takes **PCM only**. Over Wi-Fi the iPhone is expected to send AAC-LC (media) and Opus or
 AAC-ELD (voice). The translator can decode (FFmpeg `aac_fixed`, libopus); which layout the iPhone accepts is chosen
-on the SD card (`wcp-audio.txt`: `pcm`, `pcm-typed`, `opus`). See [audio-format-research.md](audio-format-research.md).
+on the SD card (`wcp-audio.txt`: `pcm`, `pcm-typed`, `opus`); the decoders are in the install package's `wcpd`.
+See [audio-format-research.md](audio-format-research.md).
+
+Load: during every card test (also without the dongle) `wcpd --load-log` writes the radio's CPU, memory and busiest
+processes every 10 s to `/tmp/wcp/load.log`, copied to the card as `wcp-load.txt` (`wcpd/src/loadlog.rs`).
 
 ## 3. Repository layout
 
@@ -107,8 +111,10 @@ docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:
 
 `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in, `wcp-vmf`, then the packages, and copies the
 finished packages with `SHA256SUMS` into `flash/`. Single stages: append their names, e.g.
-`scripts/build-all.sh wcpd package`. Extra stages that are not in the default run: `codecs wcpd_audio` (the audio
-decoders). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
+`scripts/build-all.sh wcpd package`. The audio decoders are stages `codecs` (FFmpeg `aac_fixed` and libopus from
+their pinned release tarballs) and `wcpd_audio` (`build/out/wcpd-audio`); since 15 Dec 2026 they are in the default
+run and the packages ship `wcpd-audio` as `/opt/wcp/wcpd` (without `wcp-audio.txt` on the card it behaves exactly
+like the plain `wcpd`, which stage `wcpd` still builds for tests). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
 WCPTEST8 with `package/build_full.py`, and copies WCPFULL, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE (never WCPTEST8)
 to `flash/` with their `SHA256SUMS`. `build_full.py` first refuses any input that is not a whole 5614 6.5" VW PQ ROW
 update (`config.txt`, `opt/stdplus.ini`, `opt/feature_config.ini`, the updater's own file pattern), prints the
@@ -142,8 +148,11 @@ changes also `fake_iphone_pairing.py`. After changing anything in `package/`: ru
 The rehearsal from the repository root:
 
 ```sh
-docker run --rm -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro -w /work rcd330-build sh package/rehearse.sh
+docker run --rm --tmpfs /small:size=64m,exec -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro -w /work \
+    rcd330-build sh package/rehearse.sh
 ```
+
+The `--tmpfs` is a small real file system for WCPFULL's "too little room" checks; without it those checks fail.
 
 ### Emulator
 
@@ -209,8 +218,28 @@ Every package is named `std_plus_pss-6.5inch_5614_VW_PQ_ROW_<NAME>.tar` (the upd
 stock 5614 plus our files. It is only for radios already on 5614 (see "Who WCPFULL is for" below). The full image
 still follows these rules:
 - Every stock member of the update file is kept byte for byte, in the same order (`build_full.py --compare`).
-  Only `opt/stdplus.ini` (`AP_VER` 7.4.0.3 → 7.4.0.4, same size) and `script/after_app_update.sh` change; our
-  `opt/wcp` and `after_app_update.stock.sh` are added.
+  Only `opt/stdplus.ini` (`AP_VER` 7.4.0.3 → 7.4.0.4, same size) and `script/after_app_update.sh` change;
+  `after_app_update.stock.sh` and our files are added.
+- **Our files are a payload, never a `[file]` item.** They sit under the top folder `wcp/`, after the last stock
+  member. No step of the updater unpacks `wcp/` (it names its `[file]` items `opt etc usr mirrorlink lib/firmware`,
+  and takes only `opt/stdplus.ini`, `config.txt`, `script/`, `vipImage.bin`, `bt_ac_firm`, `kernelImage`,
+  `u-boot.bin`, `compatlist.ini` into `/sysupdate/system`). The package has no `opt/wcp` member. Reason: `/opt`,
+  `/usr`, `/lib` and `/sysupdate` are all on the radio's root UBIFS (208 MiB NAND partition, free space unknown),
+  and a full root during the updater's own extraction could leave the radio's files half-written (`script/` is no
+  better: it is unpacked to `/sysupdate/system` on the same root before the radio's files).
+- **The after-script installs the payload only after a space check**, once the stock after-script ended with
+  status 0 (all radio files are in place by then): it removes an earlier `/opt/wcp`, takes `wcp/busybox` alone from
+  the package on the stick (`/sysupdate/mntPoint/<PACK_NAME>`, else any `std_plus_pss-6.5inch*.tar` up to one
+  folder deep) into `/tmp` (RAM) and checks its SHA-256 (it supplies `df` and `sha256sum`; the radio's own tools are
+  not known to have them), reads the free space of the root file system (`df -P -k /opt`), and needs our files'
+  size (`PAYLOAD_KB`, every file rounded up to 4 KiB plus 4 KiB per entry, about 7.7 MiB) **plus 24 MiB**
+  (`MARGIN_KB`: the updater copies about 15 MiB of its own programs to `/sysupdate/backup` on the same file system
+  (counted in the emulator's root; about 17.5 MiB if the radio's libQtCore is a real file; the radio's `/lib` unknown)
+  at every later update). Only then `tar -xvf <pkg> wcp -C /opt`, every file checked against the manifest. Any
+  failure (no package, unreadable or too little space, a damaged file, tar failing) removes `/opt/wcp` again:
+  `launch.sh` stays the update file's, the mark is plain `5614`. Reason and numbers go to the console and to
+  `wcp-install.txt` on the stick. The shipped script takes no setting from outside (only `R`, the rehearsal's test
+  root); the rehearsal checks that.
 - The stock scripts are unchanged: `config.txt` and `before_app_update.sh` are the update file's; the stock
   `after_app_update.sh` is kept byte for byte as `after_app_update.stock.sh` and runs first.
 - Our steps run only after the stock after-script ended with status 0; then `AP_VER` goes back to 7.4.0.3.
@@ -249,8 +278,12 @@ Rules for our files and scripts (all packages):
 Hold the **Setup** key 5–6 s → Software update/versions → Update software → select the release → confirm. Normal
 mode prepares and restarts into update mode, which mounts the USB stick, reads `PACK_NAME`, extracts
 `opt/stdplus.ini`, `config.txt` and `script/`, checks the package type and version, parses `config.txt`, handshakes
-with the VIP, runs `before_app_update.sh`, backs up `/opt`, extracts each `[file]` item, runs `after_app_update.sh`,
-restores the coding into `/opt/stdplus.ini` and restarts. Details: [FINDINGS.md](FINDINGS.md),
+with the VIP, runs `before_app_update.sh`, backs up the updater's own programs and libraries (about 15 MiB, to
+`/sysupdate/backup` on the root file system), extracts each `[file]` item in `config.txt` order with
+`tar -xvf "<pkg>" <item> -C /`, removes the backup, runs `after_app_update.sh`, restores the coding into
+`/opt/stdplus.ini` and restarts. If one `tar` fails, the updater stops right there (later items not extracted, no
+after-script) and leaves `FLAG_UPDATE_HOST_ERROR`: the next start restores the backup and comes back into the
+updater, with the radio's files possibly half-written. Details: [FINDINGS.md](FINDINGS.md),
 `test/full-emulator/update-test/README.md`.
 
 ### What the updater checks, and who WCPFULL is for (read from the updater's code, 15 Dec 2026)
@@ -313,5 +346,6 @@ Behaviour only; the code positions are in the git-ignored `build/re/NOTES.md`.
 3. Audio on the car: try `opus` first (the layout reported working on the Desay mod), then `pcm-typed`, then `pcm`.
 4. Open car-only questions: whether `wcpbind` can bind on the radio's root file system, whether a plain `reboot`
    works in normal mode, whether the VIP sends STANDBY at ignition off and whether the dongle keeps power, whether
-   the radio has BSD ptys for SSH, the radio's real CPU headroom (i.MX6 Solo, 1 × Cortex-A9, 800 MHz).
+   the radio has BSD ptys for SSH, the radio's real CPU headroom (i.MX6 Solo, 1 × Cortex-A9, 800 MHz; the card
+   test's `wcp-load.txt` measures it, also on a drive without the dongle).
 5. Later: the Phones button package on the car (only after a good WCPFULL card run).

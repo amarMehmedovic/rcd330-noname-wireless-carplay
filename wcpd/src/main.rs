@@ -19,6 +19,7 @@ mod bt;
 mod control;
 mod hap;
 mod hci;
+mod loadlog;
 mod mfi;
 mod phones;
 mod power;
@@ -328,8 +329,14 @@ fn install_stop_handler() {
 }
 
 fn main() {
-    install_stop_handler();
     let path = std::env::args().nth(1).unwrap_or_else(|| "/tmp/run/wcp/ap.env".into());
+    // `wcpd --load-log <file>`: the radio's load every 10 s for the whole card test (loadlog.rs; run.sh starts it,
+    // also without a dongle). Before the stop handler: it takes TERM itself, writes its summary and exits.
+    if path == "--load-log" {
+        let file = std::env::args().nth(2).unwrap_or_else(|| "/tmp/wcp/load.log".into());
+        loadlog::run(&file);
+    }
+    install_stop_handler();
     // `wcpd --listen-only <iface> <log>`: only the Wi-Fi listener (pairing test without Bluetooth).
     // The profile comes from the environment: WCP_AIRPLAY_FILE=<file> or WCP_AIRPLAY=<preset>.
     if path == "--listen-only" {

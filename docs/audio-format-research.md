@@ -417,7 +417,8 @@ Every value is checked; anything else is logged and ignored.
   - Opus: sha256 `6ffcb593…`, matching xiph's SHA256SUMS.
 - Build: `scripts/build-all.sh codecs wcpd_audio`, host and ARM (musl, armv7-a, static).
   - Output: `build/out/wcpd-audio` (`cargo --features codecs`).
-  - These stages are not in the default run. Nothing else changed: `wcpd` and the packages are built as before.
+  - Since 15 Dec 2026 both stages are in the default run, and the packages ship `wcpd-audio` as `/opt/wcp/wcpd`
+    (§9.8). The plain `wcpd` (stage `wcpd`) is still built, for tests.
 - The C shim is `wcpd/codec/wcp_codec.c`; the Rust wrapper is `translate/codec.rs`.
 - FFmpeg built without pthreads has a non-thread-safe one-time table setup, so every codec open and close takes
   one global lock. Without it, two decoders opened at once gave silent output (seen in the unit tests).
@@ -591,4 +592,27 @@ ARM = static musl binaries under `qemu-arm`, with the ARM build of the Rust fake
   - an `aac` (ELD) preset (fdk-aac);
   - a size-optimised build;
   - lower encoder complexity;
-  - a package with `wcpd-audio` (this work changed no package and nothing in `flash/`).
+  - (done 15 Dec 2026: the install package ships `wcpd-audio`, §9.8).
+
+### 9.8 In the package (15 Dec 2026)
+
+- **What changed:** WCPFULL (and the intermediate WCPTEST8) ships the decoder build as `/opt/wcp/wcpd`.
+  `package/build.py` takes `build/out/wcpd-audio` and refuses to build if the FFmpeg `aac_fixed` and libopus
+  version strings are missing from it. The plain `wcpd` is still built and tested.
+- **Default unchanged:** with no `wcp-audio.txt` the preset is `pcm`. `GET /info` was compared byte for byte
+  across plain/decoder × host/ARM, with no card folder and with an empty card folder: 1756 bytes, the same sha256
+  for all 8.
+- **Size:** `wcpd` 1,252,000 (plain) → 2,857,824 bytes (decoder build, +1.6 MB); WCPFULL +1.66 MB; `opt/wcp` 7.56 MiB.
+- **Tests:**
+  - `cargo test --release`: plain 134, decoders 138 (the 4 extra are codec tests);
+  - e2e (plain e2e 62, VMF e2e 92; Python and Rust fake iPhone; host and ARM; plain and decoder build): all pass;
+  - audio e2e (pcm, pcm-typed, opus, garbage packets; ffmpeg from Ubuntu's package decodes the microphone): decoder
+    build 75/75 on host and ARM, plain build 44/44 (opus skipped);
+  - native emulator, the shipped binary (`P3_TB=wcpd-audio`): `p3 wireless-vmf` 200/200 frames, 0 dropped, clean
+    end; `p3 wireless-vmf-opus` 200 frames, 0 dropped, decoder 485 packets, 0 failed. The radio again logged
+    "Audio Type & Format not Supported" around the speech stream (as in §9.6: emulator only, cause unknown).
+    Final binary on the updated native emulator (dmaniaa `ae7adf5`): `p3 wireless-vmf` 200/200 frames, 0 dropped.
+- **Licences:** `THIRD-PARTY.md` "Audio decoders: exact sources and build settings" lists the tarballs, sha256 and
+  configure flags (for the LGPL source offer). A distributed package needs the licence texts and that offer with it.
+- **Car only:** real CPU with decoding (look at `stat` lines and `wcp-load.txt`), whether iOS takes the `opus`
+  `/info`, sound and call quality.

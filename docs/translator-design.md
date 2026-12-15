@@ -250,9 +250,11 @@ Replaced or added:
 paired phones, shared with the listen test), `WCP_AIRPLAY`/`WCP_AIRPLAY_FILE` (profile, as `--listen-only`),
 `WCP_AUDIO_FILE`/`WCP_AUDIO`/`WCP_CARD_DIR`'s `wcp-audio.txt` (audio preset, §4a).
 
-**Build:** `wcpd` (the packages) is built as before, with no decoders. `scripts/build-all.sh codecs wcpd_audio`
-builds FFmpeg 9.0.3 (`aac_fixed` only, LGPL) and libopus 1.6.1 (BSD) from pinned, checksummed release tarballs,
-then `build/out/wcpd-audio` (`cargo build --features codecs`). No package uses it yet.
+**Build:** `scripts/build-all.sh codecs wcpd_audio` builds FFmpeg 9.0.3 (`aac_fixed` only, LGPL) and libopus 1.6.1
+(BSD) from pinned, checksummed release tarballs, then `build/out/wcpd-audio` (`cargo build --features codecs`).
+Since 15 Dec 2026 both stages are in the default build and the packages ship `wcpd-audio` as `/opt/wcp/wcpd`; with
+no `wcp-audio.txt` it behaves like the plain `wcpd` (same `/info`, same session; the codec code is reached only by
+the `opus` preset). The plain build (`build/out/wcpd`) is kept for tests.
 
 ## 7. Wired CarPlay coexistence
 
