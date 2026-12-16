@@ -7,10 +7,12 @@ small **RTL8821CU** USB Wi-Fi + Bluetooth dongle. It was built for part number *
 **Cable CarPlay keeps working**: the wireless side only runs when no iPhone is connected by cable, and it steps
 aside when one is plugged in.
 
-> **Status: not yet run in a car.**
+> **Status (December 2026): the base runs on a real radio; wireless CarPlay itself is not tested yet.**
+> - **Proven on the real radio (without the dongle):** the install, the SD-card test switch, loading our plug-in
+>   before CarPlay starts, cable CarPlay through it with normal sound, the logs.
 > - **Proven with a real iPhone:** the wireless pairing and encryption code (tested from a laptop, not the radio).
-> - **Emulator only:** everything else, run against the radio's own, unmodified software in an emulator.
-> - **Nothing has run on a real radio yet**, with or without the dongle.
+> - **Emulator only:** everything with the dongle (Wi-Fi, Bluetooth, the translator, the picture), run against the
+>   radio's own, unmodified software in an emulator. The first dongle test in the car is next.
 >
 > Rough odds that it ends up fully working: **30–50 %** (a judgment, not a measurement).
 
@@ -61,6 +63,7 @@ probably sends AAC or Opus, so the translator can decode them (see [Features](#f
 
 | Part | State |
 |---|---|
+| Install package on the real radio (version mark `5614-W…`), SD-card test switch, plug-in loaded before CarPlay, cable CarPlay through it | **Real radio** (no dongle): works, sound normal with the two-knob restart |
 | Kernel modules for the radio's 3.0 kernel (cfg80211, Bluetooth, btusb, RTL8821CU) | Load in the emulator; symbol checksums match the radio's kernel |
 | Wi-Fi access point (hostapd, WPA2) + DHCP | A simulated phone joins and gets an address |
 | Bluetooth pairing, iAP2, Wi-Fi handover (`wcpd`) | A simulated iPhone pairs |
@@ -70,8 +73,8 @@ probably sends AAC or Opus, so the translator can decode them (see [Features](#f
 | Phones button | Emulator: drawn, touched and removed safely; real `wcpd` answered it |
 | Sound | Decoders in the install package (picked with `wcp-audio.txt`), tested off-radio and in the emulator; what the iPhone sends over Wi-Fi to this radio is unknown |
 
-Not yet seen anywhere: the real dongle, a real iPhone talking to the radio, the radio's Apple authentication chip,
-the radio's video decoder, and the restart at the end of a real update.
+Not yet seen anywhere: the real dongle, a real iPhone talking to the radio over Wi-Fi, the radio's Apple
+authentication chip in use, and the radio's video decoder with a wireless stream.
 
 ## What you need
 
@@ -97,7 +100,7 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 |---|---|
 | **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W006). Car steps on one page: [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md); full reference and risks: [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) |
 | **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/car/WCPPHONES-STEPS.md](docs/car/WCPPHONES-STEPS.md) |
-| **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button; the version mark goes back to 5614. The radio keeps the stock 5614 software |
+| **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button. The radio keeps the stock 5614 software. **Not maintained** since build W004: it does not reset a `5614-W…` version mark (harmless). Leaving the SD card out already turns our part off |
 | **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
 
 **WCPFULL: read this before flashing.**
@@ -149,9 +152,12 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 - The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update, and warns if it is not the
   tested one.
 - Every file is checked against a checksum list before the start-up script is touched.
-- **Without an SD card holding a file named `wcp-test`, nothing of ours runs.** One small script checks for the
-  card for 5 minutes, then exits.
-- The test runs once per trigger: the script renames `wcp-test` before doing anything, and all logs go to the card.
+- **Without an SD card holding a file named `wcp-test`, nothing of ours runs.** One small script watches the
+  radio's list of mounted cards (in memory) and looks at a card's files only when it goes in.
+- The test runs once per trigger: the script renames `wcp-test` before doing anything, and the logs go to the card
+  (copied about once a minute).
+- **The radio never restarts itself.** A plain restart by our script upset the radio's sound (the restart did not go
+  through the VIP, the chip that runs the amplifier). You restart it with the two knobs to start the test.
 - The Wi-Fi password is random for each test (or your own, from the card).
 - `WCPREMOVE` puts the start-up script back to the stock 5614 one byte for byte, the version mark back to 5614, and
   deletes our folders.
@@ -167,9 +173,10 @@ Read the [Disclaimer](#disclaimer) first.
 3. Copy **only** `…WCPFULL.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. Engine
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
    select the release → confirm. Wait until the radio has restarted by itself.
-4. System information then shows software **5614-WCPF**. Pair your phone again (the update wiped the list).
+4. System information then shows software **5614-W** and the build number (e.g. 5614-W006). Pair your phone again
+   (the update wiped the list).
 5. Follow [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md) (one page; full reference [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md)): the SD card trigger, the dongle, and what to bring back.
-   `…WCPREMOVE.tar` takes our parts off again.
+   Leaving the SD card out turns our part off.
 
 If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.md)); every real-radio log helps.
 
@@ -221,8 +228,12 @@ See [docs/dev/NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) and [docs/dev/DEV
 
 ## Documentation
 
+All documents, sorted by folder: [docs/README.md](docs/README.md).
+
 | Document | What it covers |
 |---|---|
+| [CAR-STEPS.md](docs/car/CAR-STEPS.md) | **For the car, one page:** flash, card test, two-knob restart, what to bring back |
+| [DONGLE-TRIP.md](docs/car/DONGLE-TRIP.md) | The first wireless try with the dongle (checklist) |
 | [DEVELOPING.md](docs/dev/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules, conventions, next steps |
 | [FINDINGS.md](docs/research/FINDINGS.md) | What the radio's software contains and why the translator is needed |
 | [translator-design.md](docs/design/translator-design.md) | How the translator works, step by step; its logs |
@@ -231,6 +242,7 @@ See [docs/dev/NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) and [docs/dev/DEV
 | [phase3-device-plugin.md](docs/design/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
 | [audio-format-research.md](docs/research/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
 | [alps-route-plan.md](docs/research/alps-route-plan.md) | Plan: the Bluetooth start over the radio's own Bluetooth module instead of the dongle's (research: [alps-bluetooth-research.md](docs/research/alps-bluetooth-research.md)) |
+| [auto-reconnect-plan.md](docs/research/auto-reconnect-plan.md) | Plan: CarPlay coming back by itself after a start |
 | [phones-button-research.md](docs/research/phones-button-research.md) | The Phones button: research, design and test results |
 | [airplay-pair-test.md](docs/car/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
 | [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
