@@ -4,8 +4,8 @@ The short version for the car. Everything else (why, logs, SSH, standby, undo) i
 [WCPFULL-STEPS.md](WCPFULL-STEPS.md). The first wireless try with the dongle has its own sheet:
 [DONGLE-TRIP.md](DONGLE-TRIP.md).
 
-**Noname radio, Part number 6RD035187B, Software 5614 (or `5614-W…`; older works like VW's own 5614 update).** Newer
-software: do not flash (a downgrade, could brick the radio). Paired phones are wiped by the update.
+**Noname radio, Part number 6RD035187B, Software 5614 (or `5614-W…`; another version ends up on 5614,
+like flashing VW's own 5614 update).** Paired phones are wiped by the update.
 
 ## At home
 

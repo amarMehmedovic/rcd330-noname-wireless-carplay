@@ -69,19 +69,19 @@ probably sends AAC or Opus, so the translator can decode them (see [Features](#f
 | Bluetooth pairing, iAP2, Wi-Fi handover (`wcpd`) | A simulated iPhone pairs |
 | Wireless AirPlay pairing (pair-setup / pair-verify, encrypted channel) | **A real iPhone paired** (tested from a laptop, not the radio) |
 | Translator + plug-in wrapper + screen messages, with a fake iPhone | Emulator: CarPlay page opens, video frames reach the radio's screen code, the phone is remembered, a cable takes over |
-| Update packages | Emulator: **installed and removed by the radio's own updater**; after removal the radio's files are byte-identical to stock |
+| Back to stock | Emulator (radio's own updater): the plain VW 5614 update is accepted after WCPFULL and puts the start script and version back to stock |
 | Phones button | Emulator: drawn, touched and removed safely; real `wcpd` answered it |
 | Sound | Decoders in the install package (picked with `wcp-audio.txt`), tested off-radio and in the emulator; what the iPhone sends over Wi-Fi to this radio is unknown |
 
-Not yet seen anywhere: the real dongle, a real iPhone talking to the radio over Wi-Fi, the radio's Apple
-authentication chip in use, and the radio's video decoder with a wireless stream.
+On the real radio our code also read the Apple authentication chip (a CP 2.0 chip). Not yet seen anywhere: the
+real dongle, a real iPhone talking to the radio over Wi-Fi, and the radio's video decoder with a wireless stream.
 
 ## What you need
 
 - **The radio:** VW RCD 330 **"Noname" 187B** (Part number **6RD035187B**, 6.5", VW PQ). Not the Desay version,
   which has the same part number. The install package is the **complete VW 5614 update** plus our files, so it
   installs from other software versions too, exactly like VW's own 5614 file would (see [The packages](#the-packages)).
-  **Only a radio already on 5614 has been tested.** From a **newer** version it is a downgrade: don't.
+  **Only a radio already on 5614 has been tested.** From a newer version it downgrades the radio to 5614.
 - **Your own radio update file** for that software (`std_plus_pss-6.5inch_5614_…tar`). Nothing from it is in
   this repository, and the packages are built from it on your machine.
 - **An RTL8821CU USB dongle** with Wi-Fi and Bluetooth, for example the ALFA AWUS036EACS or a similar
@@ -110,9 +110,8 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
   kernel, Bluetooth) have equal versions and are skipped. **The only case tried on a real radio.**
 - **Older software:** it updates the radio to 5614, chip parts included, as VW's own 5614 file would. Takes longer;
   not tried here.
-- **Newer software:** it is a **downgrade** of everything, the VIP chip included. VW's own 5614 file would do the
-  same, but nobody here has tried it, and a failed VIP downgrade could brick the radio beyond the UART console.
-  **Don't**, unless you know 5614 runs on your hardware.
+- **Newer software:** it **downgrades** the radio to 5614, chip parts included; the updater has no downgrade
+  protection. The same as downgrading with VW's own 5614 file; not tried here.
 - **Desay radios** share the part number 6RD035187B but use `.bin` updates and should ignore this file; this
   project is for the Noname only.
 - Like any full reinstall it **wipes paired phones** and the phonebook, and it rewrites the boot logo partition.
@@ -142,8 +141,8 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 
 - WCPFULL is your own stock 5614 update, every original file byte for byte, with the radio's own scripts unchanged
   and run first; our steps run only after the radio's after-script ended with status 0. Our part adds one folder
-  and two lines to the radio's start-up script, and keeps a copy of the original. The removers and the Phones
-  add-on change no kernel, bootloader, VIP or Bluetooth firmware.
+  and two lines to the radio's start-up script, and keeps a copy of the original. The Phones add-on and its remover
+  change no kernel, bootloader, VIP or Bluetooth firmware.
 - Our files are never unpacked by the radio's updater. The after-script copies them only once all of the radio's own
   files are in place, and only if the radio has room for them plus 24 MiB to spare; otherwise nothing of ours is
   installed and the radio is a plain 5614 (see [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md)).
@@ -157,17 +156,14 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 - **The radio never restarts itself.** A plain restart by our script upset the radio's sound (the restart did not go
   through the VIP, the chip that runs the amplifier). You restart it with the two knobs to start the test.
 - The Wi-Fi password is random for each test (or your own, from the card).
-- Back to stock = flash your plain VW 5614 update (accepted since W007: WCPFULL leaves the software version 7.4.0.5 on
-  the radio, and the menu refuses only an equal version). VW's start script comes back byte for byte, the version mark
-  is 5614 again; our folders stay on the radio, unused.
+- Back to stock = flash your plain VW 5614 update (see [The packages](#the-packages)).
 - Last-resort recovery is the radio's UART console (a 3.3 V USB-serial adapter).
-- No VW, Visteon or Apple files are in this repository. The packages are built from your own update file.
 
 ## Trying it (at your own risk)
 
 Read the [Disclaimer](#disclaimer) first.
 
-1. Check System information: a **Noname** radio, Part number **6RD035187B**, Software **5614** (tested) or older. Newer: stop.
+1. Check System information: a **Noname** radio, Part number **6RD035187B**, Software **5614** (tested), or another version (the radio ends up on 5614).
 2. Build the packages from your own 5614 update file (see [Building](#building)).
 3. Copy **only** `…WCPFULL.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. Engine
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
@@ -223,38 +219,18 @@ See [docs/dev/NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) and [docs/dev/DEV
 
 ## Documentation
 
-All documents, sorted by folder: [docs/README.md](docs/README.md).
+All documents, sorted by folder (car, dev, design, research): **[docs/README.md](docs/README.md)**. The ones to
+start with:
 
 | Document | What it covers |
 |---|---|
 | [CAR-STEPS.md](docs/car/CAR-STEPS.md) | **For the car, one page:** flash, card test, two-knob restart, what to bring back |
-| [DONGLE-TRIP.md](docs/car/DONGLE-TRIP.md) | The first wireless try with the dongle (checklist) |
-| [DEVELOPING.md](docs/dev/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules, conventions, next steps |
-| [REPO-LAYOUT.md](docs/dev/REPO-LAYOUT.md) | Every folder and file in the repository |
+| [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) | **The owner sheet:** which radios, installing, the car test, the risks, reading the logs, back to stock |
+| [DEVELOPING.md](docs/dev/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules |
 | [FINDINGS.md](docs/research/FINDINGS.md) | What the radio's software contains and why the translator is needed |
 | [translator-design.md](docs/design/translator-design.md) | How the translator works, step by step; its logs |
-| [dual-mode-plugin.md](docs/design/dual-mode-plugin.md) | The plug-in wrapper, and how cable CarPlay stays untouched |
-| [phase3-airplay-server.md](docs/design/phase3-airplay-server.md) | How the radio's AirPlay server and screen software behave (emulator runs) |
-| [phase3-device-plugin.md](docs/design/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
-| [audio-format-research.md](docs/research/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
-| [alps-route-plan.md](docs/research/alps-route-plan.md) | Plan: the Bluetooth start over the radio's own Bluetooth module instead of the dongle's (research: [alps-bluetooth-research.md](docs/research/alps-bluetooth-research.md)) |
-| [auto-reconnect-plan.md](docs/research/auto-reconnect-plan.md) | Plan: CarPlay coming back by itself after a start |
-| [phones-button-research.md](docs/research/phones-button-research.md) | The Phones button: research, design and test results |
-| [airplay-pair-test.md](docs/car/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
-| [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
-| [WCPPHONES-STEPS.md](docs/car/WCPPHONES-STEPS.md) | Installing and removing the Phones button |
-| [BUILDING.md](docs/dev/BUILDING.md) | Manual build steps and the toolchain |
-| [SETUP-MAC.md](docs/dev/SETUP-MAC.md) | Setting up a Mac (Docker, build volume, Docker-based emulator) |
-| [NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) | The native Mac emulator, USB passthrough, testing with it |
-| [flash/README.md](flash/README.md) | The ready-to-flash files and putting one on a USB stick |
-| [kernel/tools/README.md](kernel/tools/README.md) | Recovering the radio kernel's symbol checksums |
-| [test/full-emulator/README.md](test/full-emulator/README.md), [update-test/README.md](test/full-emulator/update-test/README.md) | The emulator test kits |
-| [THIRD-PARTY.md](THIRD-PARTY.md) | Third-party code and licences |
-| [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) | Reporting results, contributing, security |
-
-## Everything in the repository
-
-A folder-by-folder and file-by-file map is in [docs/dev/REPO-LAYOUT.md](docs/dev/REPO-LAYOUT.md).
+| [REPO-LAYOUT.md](docs/dev/REPO-LAYOUT.md) | Every folder and file in the repository |
+| [THIRD-PARTY.md](THIRD-PARTY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) | Licences; reporting results; security |
 
 ## Credits and licences
 
@@ -280,6 +256,7 @@ A folder-by-folder and file-by-file map is in [docs/dev/REPO-LAYOUT.md](docs/dev
 - **Flashing modified software can make your radio unusable.** Everything here is provided as is, without any
   warranty (see [LICENSE](LICENSE)). You use it entirely **at your own risk**, including any effect on your car,
   its warranty, or its safety while driving.
-- Nothing here has run in a car yet. If an update goes wrong, recovery may need opening the radio and using its
-  **UART console** with a 3.3 V USB-serial adapter.
+- Only the base (install, test switch, cable CarPlay through our plug-in) has run in a car; wireless CarPlay has
+  not. If an update goes wrong, recovery may need opening the radio and using its **UART console** with a 3.3 V
+  USB-serial adapter.
 - Do not interact with the radio or your phone in ways that distract you while driving.

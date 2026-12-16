@@ -6,7 +6,7 @@ so **never commit or share them**.
 
 > **WCPFULL is the complete VW 5614 update plus our files**, for the Noname 187B (Part number 6RD035187B; not the
 > Desay). Tested on a radio already on 5614. From older software it updates the radio to 5614 like VW's own file;
-> from **newer** software it is a downgrade (VIP chip included) that could brick the radio: **don't**.
+> from newer software it downgrades it to 5614 (chips included), like VW's own file. Only 5614 is tested here.
 > Details: [docs/car/WCPFULL-STEPS.md](../docs/car/WCPFULL-STEPS.md).
 
 | File | Use |

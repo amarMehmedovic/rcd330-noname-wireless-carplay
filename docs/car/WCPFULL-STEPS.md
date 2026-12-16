@@ -19,7 +19,7 @@ puts it in the git-ignored `flash/` folder, with its line in `SHA256SUMS`). Do n
 > - **Part number 6RD035187B**, a **Noname** radio (not the Desay, which has the same number);
 > - **Software 5614** (or `5614-W…` from an earlier WCPFULL): **tested on a real radio**;
 > - **older software:** works like VW's own 5614 update (the radio ends up on 5614); not tried here;
-> - **newer software:** it would be a **downgrade**. **Don't flash it.**
+> - **newer software:** it **downgrades** the radio to 5614, like VW's own 5614 file would; not tried here.
 
 Why, in plain words:
 
@@ -30,8 +30,8 @@ Why, in plain words:
   bootloader, the kernel and the Bluetooth firmware. On a radio on 5614 they are equal and **skipped** (kernel,
   bootloader, Bluetooth seen in the emulator; VIP from the updater's code). From older software they are updated
   to 5614, as VW's own 5614 update would do.
-- **From newer software** every one of them goes back to 5614. VW's own 5614 file would do the same, but nobody here
-  has tried it; a failed VIP downgrade **could brick the radio**, possibly beyond what the UART console can fix.
+- **From newer software** every one of them goes back to 5614 (the updater has no downgrade protection), as with
+  VW's own 5614 file. Not tried here.
 - **6RD035187B is also the part number of the Desay version.** The Desay uses `.bin` update files and should ignore
   this `.tar` (inferred, not tried). Desay owners want
   [mofman's Desay mod](https://github.com/mofman/vw-rcd330-desay-b-version-air).
