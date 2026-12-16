@@ -1,5 +1,5 @@
 #!/bin/sh
-# Alps route, Phase 0 (docs/alps-route-plan.md §6, owner steps docs/alps-phase0-steps.md): the radio-side half of
+# Alps route, Phase 0 (docs/research/alps-route-plan.md §6, owner steps docs/car/alps-phase0-steps.md): the radio-side half of
 # tools/alps-phase0.sh. Runs in the radio during a card test, sent over SSH at run time (never installed):
 #
 #   sh -s -- start <minutes> <group> [group ...]   start the spy: the shipped bus helper /opt/wcp/wcp-vmf listening on

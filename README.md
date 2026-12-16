@@ -85,7 +85,7 @@ the radio's video decoder, and the restart at the end of a real update.
 - **An RTL8821CU USB dongle** with Wi-Fi and Bluetooth, for example the ALFA AWUS036EACS or a similar
   RTL8821CU stick (USB ID `0bda:c820`; many first show up as a virtual CD, `0bda:1a2b`, which `wcp-eject` handles).
 - An **SD card** (to switch the test on and to collect the logs) and a **FAT32 USB stick** (for the package).
-- A computer with Docker to build (Linux or a Mac; see [docs/SETUP-MAC.md](docs/SETUP-MAC.md)).
+- A computer with Docker to build (Linux or a Mac; see [docs/dev/SETUP-MAC.md](docs/dev/SETUP-MAC.md)).
 - For emergencies: a 3.3 V USB-serial adapter for the radio's UART console.
 
 ## The packages
@@ -95,8 +95,8 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 
 | Package | What it does |
 |---|---|
-| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W006). Car steps on one page: [docs/CAR-STEPS.md](docs/CAR-STEPS.md); full reference and risks: [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
-| **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) |
+| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W006). Car steps on one page: [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md); full reference and risks: [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) |
+| **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/car/WCPPHONES-STEPS.md](docs/car/WCPPHONES-STEPS.md) |
 | **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button; the version mark goes back to 5614. The radio keeps the stock 5614 software |
 | **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
 
@@ -145,7 +145,7 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
   add-on change no kernel, bootloader, VIP or Bluetooth firmware.
 - Our files are never unpacked by the radio's updater. The after-script copies them only once all of the radio's own
   files are in place, and only if the radio has room for them plus 24 MiB to spare; otherwise nothing of ours is
-  installed and the radio is a plain 5614 (see [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md)).
+  installed and the radio is a plain 5614 (see [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md)).
 - The build refuses any update file that is not a whole 5614 6.5" VW PQ ROW update, and warns if it is not the
   tested one.
 - Every file is checked against a checksum list before the start-up script is touched.
@@ -168,7 +168,7 @@ Read the [Disclaimer](#disclaimer) first.
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
    select the release → confirm. Wait until the radio has restarted by itself.
 4. System information then shows software **5614-WCPF**. Pair your phone again (the update wiped the list).
-5. Follow [docs/CAR-STEPS.md](docs/CAR-STEPS.md) (one page; full reference [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md)): the SD card trigger, the dongle, and what to bring back.
+5. Follow [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md) (one page; full reference [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md)): the SD card trigger, the dongle, and what to bring back.
    `…WCPREMOVE.tar` takes our parts off again.
 
 If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.md)); every real-radio log helps.
@@ -176,7 +176,7 @@ If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.m
 ## Building
 
 Everything is built from source in a Docker container (Ubuntu 24.04), as described in
-[docs/SETUP-MAC.md](docs/SETUP-MAC.md) and [docs/BUILDING.md](docs/BUILDING.md):
+[docs/dev/SETUP-MAC.md](docs/dev/SETUP-MAC.md) and [docs/dev/BUILDING.md](docs/dev/BUILDING.md):
 
 ```sh
 docker build -t rcd330-build .
@@ -217,27 +217,27 @@ scripts/run-native-emulator.sh            # screen on VNC 127.0.0.1:5900, consol
 scripts/run-native-emulator.sh --usb-host VID:PID   # pass a real USB device (e.g. the dongle) to the radio
 ```
 
-See [docs/NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) and [docs/DEVELOPING.md](docs/DEVELOPING.md) (testing).
+See [docs/dev/NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) and [docs/dev/DEVELOPING.md](docs/dev/DEVELOPING.md) (testing).
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
-| [DEVELOPING.md](docs/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules, conventions, next steps |
-| [FINDINGS.md](docs/FINDINGS.md) | What the radio's software contains and why the translator is needed |
-| [translator-design.md](docs/translator-design.md) | How the translator works, step by step; its logs |
-| [dual-mode-plugin.md](docs/dual-mode-plugin.md) | The plug-in wrapper, and how cable CarPlay stays untouched |
-| [phase3-airplay-server.md](docs/phase3-airplay-server.md) | How the radio's AirPlay server and screen software behave (emulator runs) |
-| [phase3-device-plugin.md](docs/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
-| [audio-format-research.md](docs/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
-| [alps-route-plan.md](docs/alps-route-plan.md) | Plan: the Bluetooth start over the radio's own Bluetooth module instead of the dongle's (research: [alps-bluetooth-research.md](docs/alps-bluetooth-research.md)) |
-| [phones-button-research.md](docs/phones-button-research.md) | The Phones button: research, design and test results |
-| [airplay-pair-test.md](docs/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
-| [WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
-| [WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) | Installing and removing the Phones button |
-| [BUILDING.md](docs/BUILDING.md) | Manual build steps and the toolchain |
-| [SETUP-MAC.md](docs/SETUP-MAC.md) | Setting up a Mac (Docker, build volume, Docker-based emulator) |
-| [NATIVE-EMULATOR.md](docs/NATIVE-EMULATOR.md) | The native Mac emulator, USB passthrough, testing with it |
+| [DEVELOPING.md](docs/dev/DEVELOPING.md) | **Start here to work on the project:** state, architecture, building, testing, package safety rules, conventions, next steps |
+| [FINDINGS.md](docs/research/FINDINGS.md) | What the radio's software contains and why the translator is needed |
+| [translator-design.md](docs/design/translator-design.md) | How the translator works, step by step; its logs |
+| [dual-mode-plugin.md](docs/design/dual-mode-plugin.md) | The plug-in wrapper, and how cable CarPlay stays untouched |
+| [phase3-airplay-server.md](docs/design/phase3-airplay-server.md) | How the radio's AirPlay server and screen software behave (emulator runs) |
+| [phase3-device-plugin.md](docs/design/phase3-device-plugin.md) | How the radio's CarPlay device plug-in and client library behave |
+| [audio-format-research.md](docs/research/audio-format-research.md) | Sound formats: what the radio takes vs what the iPhone sends |
+| [alps-route-plan.md](docs/research/alps-route-plan.md) | Plan: the Bluetooth start over the radio's own Bluetooth module instead of the dongle's (research: [alps-bluetooth-research.md](docs/research/alps-bluetooth-research.md)) |
+| [phones-button-research.md](docs/research/phones-button-research.md) | The Phones button: research, design and test results |
+| [airplay-pair-test.md](docs/car/airplay-pair-test.md) | Pairing a real iPhone from a laptop |
+| [WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) | **The owner sheet:** who it is for, installing, the car test, the risks, reading the logs, undo |
+| [WCPPHONES-STEPS.md](docs/car/WCPPHONES-STEPS.md) | Installing and removing the Phones button |
+| [BUILDING.md](docs/dev/BUILDING.md) | Manual build steps and the toolchain |
+| [SETUP-MAC.md](docs/dev/SETUP-MAC.md) | Setting up a Mac (Docker, build volume, Docker-based emulator) |
+| [NATIVE-EMULATOR.md](docs/dev/NATIVE-EMULATOR.md) | The native Mac emulator, USB passthrough, testing with it |
 | [flash/README.md](flash/README.md) | The ready-to-flash files and putting one on a USB stick |
 | [kernel/tools/README.md](kernel/tools/README.md) | Recovering the radio kernel's symbol checksums |
 | [test/full-emulator/README.md](test/full-emulator/README.md), [update-test/README.md](test/full-emulator/update-test/README.md) | The emulator test kits |

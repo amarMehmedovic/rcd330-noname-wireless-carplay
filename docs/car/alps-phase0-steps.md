@@ -1,7 +1,7 @@
 # Alps route, Phase 0: listen at the car (owner steps)
 
 **What it answers:** does the iPhone open the iPod/CarPlay link (iAP2) to the radio's **own** Bluetooth by itself when it
-reconnects? If yes, the radio's own Bluetooth could later replace the dongle's Bluetooth (plan: `docs/alps-route-plan.md`).
+reconnects? If yes, the radio's own Bluetooth could later replace the dongle's Bluetooth (plan: `docs/research/alps-route-plan.md`).
 If no, nothing changes: the dongle route stays.
 
 **What it changes:** nothing on the radio. A small script listens on the radio's internal message bus for a few minutes
@@ -10,9 +10,9 @@ and writes a log to the SD card. No package, no flashing. It needs the SSH acces
 ## When
 
 Only on a radio with WCPFULL installed, which itself is only for radios showing Software 5614, part number 6RD035187B,
-Bluetooth C210 (`docs/WCPFULL-STEPS.md`, check first).
+Bluetooth C210 (`docs/car/WCPFULL-STEPS.md`, check first).
 
-During a WCPFULL card test at the car (`docs/WCPFULL-STEPS.md`), with:
+During a WCPFULL card test at the car (`docs/car/WCPFULL-STEPS.md`), with:
 - the dongle in the USB port (SSH only exists while the dongle's Wi-Fi runs);
 - on the SD card: `wcp-test`, **`wcp-listen`** (an empty file) and `wcp-ssh-key.pub` (your laptop's key);
 - the iPhone **already paired with the car's normal Bluetooth** (the radio's own phone menu, as for calls).

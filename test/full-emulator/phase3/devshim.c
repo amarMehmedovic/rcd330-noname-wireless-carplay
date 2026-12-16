@@ -3,7 +3,7 @@
  *
  * libCarPlayPlatform.so dlopen()s this library and looks up the 11 functions below. The stand-in
  * says "an iPhone is connected and its network is ready", so carplayd starts its AirPlay server
- * without a USB cable. See docs/phase3-device-plugin.md, sections 3, 4 and 8.
+ * without a USB cable. See docs/design/phase3-device-plugin.md, sections 3, 4 and 8.
  *
  * Everything is logged to stderr and, if it exists, appended to /tmp/devshim.log.
  * Nothing here goes into an update package.
@@ -16,7 +16,7 @@
 
 typedef void (*cb_t)(void *ctx, uint32_t event, uint32_t value);
 
-/* Event numbers sent to libCarPlayDevice (docs/phase3-device-plugin.md, section 6). */
+/* Event numbers sent to libCarPlayDevice (docs/design/phase3-device-plugin.md, section 6). */
 enum {
     EV_DETACHED = 0x1001,      /* in the device machine: "disconnected" -> status 2 */
     EV_USB_MODE_OK = 0x1002,

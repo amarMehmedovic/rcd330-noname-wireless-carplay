@@ -16,7 +16,7 @@
 #   emu3.sh layer none     back to the stock radio (same as hmi-screen/apply.sh none)
 #   P3_ID=<firmware id> emu3.sh prepare|layer|run   the same on a separate test radio instead
 #
-# Native Mac emulator (scripts/run-native-emulator.sh; docs/NATIVE-EMULATOR.md), run these on the Mac, not in
+# Native Mac emulator (scripts/run-native-emulator.sh; docs/dev/NATIVE-EMULATOR.md), run these on the Mac, not in
 # the container (NATIVE=1 instead of --native works too):
 #   P3_PASSES=M emu3.sh layer lo --native   builds the layer in the rcd330-build container as above, then stacks it
 #                                           on the native cache's rootfs.base.cpio.gz (the Docker cache is untouched)
@@ -130,7 +130,7 @@ layer)
         if [ -f "$B/$f" ]; then install -m 755 "$B/$f" "$O/layer/opt/phase3/$(basename "$f")"
         else echo "note: no build/$f (wireless test commands will not work)" >&2; fi
     done
-    # audio presets (docs/audio-format-research.md §9): the translator with the decoders and the test clips
+    # audio presets (docs/research/audio-format-research.md §9): the translator with the decoders and the test clips
     if [ -f "$B/out/wcpd-audio" ]; then
         install -m 755 "$B/out/wcpd-audio" "$O/layer/opt/phase3/wcpd-audio"
         mkdir -p "$O/layer/opt/phase3/audio"; cp "$ROOT"/test/sim/audio/*.au "$O/layer/opt/phase3/audio/"

@@ -2,7 +2,7 @@
 """Builds WCPFULL, the only install package: the radio's whole 5614 update (your own update file, every flag and
 folder as it is) plus the wireless files and launch.sh lines, with the version mark 5614-W<build number> (from
 package/WCPFULL_BUILD, raised only by scripts/bump-build.sh). See
-docs/WCPFULL-STEPS.md. WCPTEST8 is only the build intermediate its opt/wcp and install steps are taken from.
+docs/car/WCPFULL-STEPS.md. WCPTEST8 is only the build intermediate its opt/wcp and install steps are taken from.
 
 Input check first: the update file must be a whole 5614 6.5" VW PQ ROW update (config.txt, opt/stdplus.ini,
 opt/feature_config.ini, the updater's own file pattern); anything else is refused. Its sha256 is printed, with a loud
@@ -140,7 +140,7 @@ def data(n):
 
 # The input check: the update file must be the whole 5614 6.5" VW PQ ROW update this package is meant for. Our parts
 # (plug-in, message bus, Phones button positions) were worked out on that software only, and the package is only
-# meant for radios already on it (docs/WCPFULL-STEPS.md). Anything else is refused before anything is written.
+# meant for radios already on it (docs/car/WCPFULL-STEPS.md). Anything else is refused before anything is written.
 def refuse(why):
     sys.exit('build_full.py: REFUSED: %s\n  %s is not the 5614 6.5" VW PQ ROW update this package is built from. '
              'Nothing was written.' % (why, fw))
@@ -226,7 +226,7 @@ fill = {'@WCPTEST8_INSTALL_STEPS@': '# --- WCPTEST8 install steps (from its afte
         '@BUSYBOX_SHA256@': hashlib.sha256(blobs['opt/wcp/busybox']).hexdigest(),
         '@MANIFEST_SHA256@': hashlib.sha256(man).hexdigest(),
         '@MANIFEST_LINES@': str(len(man.decode().splitlines()))}
-# The flash budget (docs/DEVELOPING.md): the owner's radio had 31452 KiB free on its root file system after a whole
+# The flash budget (docs/dev/DEVELOPING.md): the owner's radio had 31452 KiB free on its root file system after a whole
 # 5614 update; our files plus the 24 MiB kept free for the updater must fit, with room to spare.
 assert int(fill['@PAYLOAD_KB@']) <= 6144, 'our files take %s KiB on flash: more than the 6 MiB budget' % fill['@PAYLOAD_KB@']
 print('flash footprint: %s KiB; needed with the margin: %d KiB (measured free on a real radio: 31452 KiB)'

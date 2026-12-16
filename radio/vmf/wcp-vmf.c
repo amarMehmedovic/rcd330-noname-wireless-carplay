@@ -27,7 +27,7 @@
  * restart), and exits on its own when stdout breaks (wcpd gone).
  *
  * Packet: 26-byte header, [0] = 2 (basic), [0x14] = group, [0x15] = message id, u16 LE length at 0x18, payload from
- * 0x1a (docs/phase3-device-plugin.md §12). Library calls as carplay_App and the HMI make them.
+ * 0x1a (docs/design/phase3-device-plugin.md §12). Library calls as carplay_App and the HMI make them.
  */
 #include <errno.h>
 #include <signal.h>

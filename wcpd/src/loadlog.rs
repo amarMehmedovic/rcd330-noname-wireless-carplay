@@ -1,5 +1,5 @@
 //! The radio's own load during a card test (`wcpd --load-log <file>`, started by run.sh for the whole test boot, also
-//! when no dongle is plugged in). NOT RUN ON THE REAL RADIO YET. Owner's sheet: docs/WCPFULL-STEPS.md "Load log".
+//! when no dongle is plugged in). NOT RUN ON THE REAL RADIO YET. Owner's sheet: docs/car/WCPFULL-STEPS.md "Load log".
 //!
 //! Purpose: measure the stock radio (FM, USB music, cable CarPlay, and our parts when they run) on its real CPU, an
 //! i.MX6 Solo (one Cortex-A9). Emulator numbers say nothing about it.

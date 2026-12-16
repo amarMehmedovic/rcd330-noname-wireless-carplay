@@ -3,7 +3,7 @@
 separately from the Rust side with Python's `cryptography`. Pairing code follows fake_iphone_pairing.py
 (proven against our hap.rs, which a real iPhone accepted on 13 Dec 2026).
 
-Where its behaviour comes from (docs/translator-design.md §9; W = the two captured wireless CarPlay
+Where its behaviour comes from (docs/design/translator-design.md §9; W = the two captured wireless CarPlay
 sessions in lvalen91/carplayd branch legacy docs 24-37, RC = that project's wired receiver code):
   - plaintext GET /info first only to learn the car key (seen from a real iPhone in our P13 test);
   - pair-verify in clear with X-Apple-HKP: 2 (W 29/30); pair-setup with PIN 3939 first when not paired;

@@ -32,7 +32,7 @@ docker run --rm -it \
 
 The first run takes a while (kernel clone and builds under Rosetta). Results: the ready-to-flash packages
 (WCPFULL, the install package; WCPREMOVE, WCPPHONES, WCPPHONESREMOVE) with their `SHA256SUMS` in the
-repository's git-ignored `flash/` folder (see [flash/README.md](../flash/README.md)), and in the volume
+repository's git-ignored `flash/` folder (see [flash/README.md](../../flash/README.md)), and in the volume
 `build/packages/` (packages) and `build/out/` (modules, programs).
 
 Older test packages stay in the volume. Put exactly one package on the USB stick: the updater takes any

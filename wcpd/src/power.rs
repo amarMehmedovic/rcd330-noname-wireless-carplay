@@ -1,5 +1,5 @@
 //! The radio's power state (standby when the car is switched off), for the standby grace period of the card test
-//! (docs/translator-design.md "Standby", docs/WCPTEST8-STEPS.md). NOT RUN ON THE REAL RADIO YET.
+//! (docs/design/translator-design.md "Standby", docs/WCPTEST8-STEPS.md). NOT RUN ON THE REAL RADIO YET.
 //!
 //! Where it comes from: the radio's power manager `pwr_agent` tells its clients every change of the power mode on
 //! VMF group 12 (PA_OUT), message 1 (PA_OUT_MODE_CHG), payload `[mode, reason, acc, ...]`. `mode` is the VIP's power

@@ -2,9 +2,9 @@
 //! port of test/sim/fake_wireless_iphone.py, so the same session can be driven from inside the emulated radio
 //! (no Python there). With no options it does exactly what the Python version does, in the same order, with
 //! the same test patterns and the same result file; the extra options are for the emulator run
-//! (docs/translator-design.md §10).
+//! (docs/design/translator-design.md §10).
 //!
-//! Where its behaviour comes from (docs/translator-design.md §9; W = the two captured wireless CarPlay
+//! Where its behaviour comes from (docs/design/translator-design.md §9; W = the two captured wireless CarPlay
 //! sessions in lvalen91/carplayd branch legacy docs 24-37, RC = that project's wired receiver code):
 //!   - plaintext GET /info first only to learn the car key (seen from a real iPhone in our P13 test);
 //!   - pair-verify in clear with X-Apple-HKP: 2 (W 29/30); pair-setup with PIN 3939 first when not paired;

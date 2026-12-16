@@ -1,5 +1,5 @@
 //! `wcpd --translate`: wireless CarPlay towards the iPhone, wired-style AirPlay towards the radio's own
-//! `carplayd` (TCP 5000). Design, sources and what is inferred: docs/translator-design.md.
+//! `carplayd` (TCP 5000). Design, sources and what is inferred: docs/design/translator-design.md.
 //!
 //! Per iPhone control connection (port 7000):
 //! - pairing (`/pair-setup`, `/pair-verify`) with `hap.rs`, exactly as the listen test does (probe.rs);
@@ -268,7 +268,7 @@ pub fn stop(max: Duration) {
     log("stopping: done");
 }
 
-/// The radio went to standby (`on`) or woke up again (power.rs `follow`; docs/translator-design.md "Standby").
+/// The radio went to standby (`on`) or woke up again (power.rs `follow`; docs/design/translator-design.md "Standby").
 /// Standby: a running wireless session ends the normal way, as in `stop` (the iPhone's connection is shut down, its
 /// thread sends TEARDOWN to carplayd and runs `RadioControl::end`), waiting up to `max`; new sessions are refused until
 /// the radio is awake again. The radio control and its VMF helper stay as they are (nothing is finished), so the next

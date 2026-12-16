@@ -1,7 +1,7 @@
 /*
  * wcpbind: puts the dual-mode device plug-in (wcpdev.so) in front of the stock
  * /opt/lib/libCarPlayPlatformDevice.so with two bind mounts, without writing to flash.
- * See docs/dual-mode-plugin.md, "Installation". NOT RUN ON THE REAL RADIO YET.
+ * See docs/design/dual-mode-plugin.md, "Installation". NOT RUN ON THE REAL RADIO YET.
  *
  *   wcpbind on [wrapper]   (default wrapper: /opt/wcp/plugin/wcpdev.so)
  *       1. refuses in update mode, if already bound, or if any process already maps the plug-in

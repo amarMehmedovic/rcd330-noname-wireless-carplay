@@ -1,6 +1,6 @@
 /*
  * Dual-mode CarPlay device plug-in for the RCD 330 "Noname" 187B, software 5614 (CarPlay 210.81).
- * See docs/dual-mode-plugin.md. NOT RUN ON THE REAL RADIO YET.
+ * See docs/design/dual-mode-plugin.md. NOT RUN ON THE REAL RADIO YET.
  *
  * It is installed in place of /opt/lib/libCarPlayPlatformDevice.so with a bind mount (plugin/wcpbind.c);
  * the stock file stays untouched on flash and is reachable under ORIG_PATH (a second bind mount).

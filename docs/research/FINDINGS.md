@@ -59,7 +59,7 @@ observed there. After an update the updater also writes the saved coding back in
   `AirPlayCopyHomeKitPairingIdentity` and `carplayserver_register_StartWifiCarplayIap`, which already exist there.
 - Noname's 210.81 contains none of: `/pair-setup`, `/pair-verify`, `HomeKit`, Ed25519, ChaCha20.
   It has MFi-SAP (`/auth-setup`) and AES only. (An earlier version of this note also listed Curve25519; it does
-  exist, unnamed, but only inside MFi-SAP, see [phase3-airplay-server.md](phase3-airplay-server.md) §1.)
+  exist, unnamed, but only inside MFi-SAP, see [phase3-airplay-server.md](../design/phase3-airplay-server.md) §1.)
 - Structure: `carplay_App` (UI side, watches USB, links `libiap2`, `libCarPlayClient`) talks over TCP
   port 3722 to `carplayd` (`CPIPCServer`), which runs the device state machine (`libCarPlayDevice`:
   connection → role switch → iAP2 auth → network activate) and creates the AirPlay server (`libAirPlay`) on
@@ -77,7 +77,7 @@ the SD card (`wcpd/src/airplay.rs`). Default `carplay`: features `0x44440B80,0x6
 working receiver (`rx_connect.rs`, `info.rs`: Car 32, CarPlayControl 37, HKPairingAndEncrypt 38) and equals
 the radio's own 210.81 value (`0x1_44440B80`) plus bits 37 and 38. No source shows a car setting the AirPlay 2
 bits 46/47/48 (HomeKit access control, transient pairing); they are in the `carplay-hk` preset. `appletv` is
-the profile a real iPhone paired with on 13 Dec 2026 (`docs/airplay-pair-test.md`). The Desay radio's own TXT
+the profile a real iPhone paired with on 13 Dec 2026 (`docs/car/airplay-pair-test.md`). The Desay radio's own TXT
 record is not known. The srcvers of the profile is also what the iPhone receives in the Bluetooth start
 message (0x4301) and the `Server:` header.
 

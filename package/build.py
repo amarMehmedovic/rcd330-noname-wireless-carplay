@@ -6,12 +6,12 @@ usage: build.py <your radio's 5614 update .tar> <folder with the built files> [o
 The folder must hold: the nine .ko modules, hostapd, wcp-eject, busybox, wcpd-audio, rtk-btfw, dropbearmulti (SSH),
 rtl8821c_fw.bin and rtl8821c_config.bin (Realtek Bluetooth firmware from linux-firmware), wcp-vmf
 (radio/vmf/build.sh) and plugin/wcpdev.so + plugin/wcpbind (plugin/build.sh).
-On the radio's flash (/opt/wcp, the root file system, where room is short: docs/DEVELOPING.md "Flash budget") only what
+On the radio's flash (/opt/wcp, the root file system, where room is short: docs/dev/DEVELOPING.md "Flash budget") only what
 is needed before the card test unpacks the rest: run.sh, boot.sh, busybox, plugin/ (bound early in the test boot),
 MANIFEST.sha256 and ONE compressed archive, programs.tar.xz, with every other file (modules, wcpd, hostapd, Dropbear,
 firmware, small tools) and a manifest of its own. run.sh unpacks it into a RAM disk at the start of a card test.
 wcpd (in the archive) is wcpd-audio: wcpd with the translator's audio decoders (scripts/build-all.sh codecs wcpd_audio; FFmpeg
-aac_fixed + libopus, docs/audio-format-research.md §9). Without wcp-audio.txt on the card it behaves exactly like the
+aac_fixed + libopus, docs/research/audio-format-research.md §9). Without wcp-audio.txt on the card it behaves exactly like the
 plain build (build/out/wcpd, kept for tests); the build refuses a wcpd-audio without the decoders.
 The radio's own stdplus.ini is copied from your update file with only AP_VER changed, so the
 updater accepts the package; it is never installed on the radio (only opt/wcp is listed).

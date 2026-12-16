@@ -1,7 +1,7 @@
 /* EMULATOR ONLY. apclient: plays a WIRED iPhone against the radio's own AirPlay server (carplayd,
  * libAirPlay 210.81) on 127.0.0.1:5000, to learn what it accepts. Runs inside the emulated radio,
  * started by phase3.sh pass D while cpclient keeps a CarPlay session started (see
- * docs/phase3-airplay-server.md, sections 3-8 and 10).
+ * docs/design/phase3-airplay-server.md, sections 3-8 and 10).
  *
  * Steps (stops at the first hard failure; -s N stops after step N):
  *   1  GET /info, POST /info {qualifier:[txtAirPlay]}           (optional -a: POST /auth-setup, 33 bytes)

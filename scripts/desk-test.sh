@@ -1,7 +1,7 @@
 #!/bin/bash
 # Desk test of the Wi-Fi + Bluetooth dongle, before the car: the dongle in the Mac, passed into the emulated radio
-# (native emulator, docs/NATIVE-EMULATOR.md), which runs WCPFULL's installed wireless files as a card test.
-# EMULATOR ONLY: nothing here goes into a package or to the radio. Owner's sheet: docs/WCPFULL-STEPS.md "Desk test".
+# (native emulator, docs/dev/NATIVE-EMULATOR.md), which runs WCPFULL's installed wireless files as a card test.
+# EMULATOR ONLY: nothing here goes into a package or to the radio. Owner's sheet: docs/car/WCPFULL-STEPS.md "Desk test".
 #
 #   scripts/desk-test.sh                  find the dongle, boot the radio with it, show the progress; Ctrl-C stops
 #   scripts/desk-test.sh --dry-run        only show which USB device would be passed (or why none), change nothing
@@ -161,8 +161,8 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running (the test layer is 
 # copied into the native cache when it is missing there, e.g. after the cache was staged again). Checked below.
 ST=$C/desk-state.tar
 [ -f "$ST" ] || [ ! -f "$ROOT/build/desk-test/desk-state.tar" ] || cp "$ROOT/build/desk-test/desk-state.tar" "$ST"
-[ -f "$ST" ] || { echo "no $ST: see docs/WCPFULL-STEPS.md \"Desk test\" (made once from a native WCPFULL install)" >&2; exit 1; }
-python3 -I - "$PKG" "$ST" <<'EOF' || { echo "desk-state.tar does not hold this WCPFULL's files: make it again (docs/WCPFULL-STEPS.md \"Desk test\")" >&2; exit 1; }
+[ -f "$ST" ] || { echo "no $ST: see docs/car/WCPFULL-STEPS.md \"Desk test\" (made once from a native WCPFULL install)" >&2; exit 1; }
+python3 -I - "$PKG" "$ST" <<'EOF' || { echo "desk-state.tar does not hold this WCPFULL's files: make it again (docs/car/WCPFULL-STEPS.md \"Desk test\")" >&2; exit 1; }
 import sys, tarfile
 p, s = tarfile.open(sys.argv[1]), tarfile.open(sys.argv[2])
 want = {'opt/' + m.name: p.extractfile(m).read() for m in p.getmembers() if m.isfile() and m.name.startswith('wcp/')}

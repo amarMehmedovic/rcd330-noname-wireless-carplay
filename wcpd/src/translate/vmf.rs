@@ -1,6 +1,6 @@
 //! `WCP_RADIO_HOOK=vmf`: gets the radio ready for a wireless session the way the radio itself does it for a cable
 //! iPhone, with messages on its internal message bus VMF. The recipe was tested by hand in the emulator with `p3`
-//! (docs/phase3-airplay-server.md §12–§15, runs M4, M5, C1, R1). Nothing here has run on the real radio.
+//! (docs/design/phase3-airplay-server.md §12–§15, runs M4, M5, C1, R1). Nothing here has run on the real radio.
 //!
 //! Begin (an iPhone is paired over Wi-Fi and needs the radio):
 //! 1. write the dual-mode device plug-in's flag file (plugin/wcpdev.c: `/tmp/wcp/wireless-session`, pid/if/up),
@@ -55,7 +55,7 @@ pub const APPS_CARPLAY: u8 = 0x18;
 /// 201:4 is read from byte 0, at most 50 bytes, zero-terminated (§15).
 pub const SERIAL_MAX: usize = 49;
 /// 201:3 (device name): connect_mgr always sends 20 bytes (its stored USB product name, zero-padded). Ours is
-/// padded to the same 20 bytes and at most NAME_PAYLOAD_MAX long, the zero byte included (docs/translator-design.md
+/// padded to the same 20 bytes and at most NAME_PAYLOAD_MAX long, the zero byte included (docs/design/translator-design.md
 /// "Device name in the App-Connect tile": the HMI reads the text up to the first zero byte; its screen draws it as
 /// UTF-8, seen in the emulator).
 pub const NAME_PAYLOAD_MIN: usize = 20;
@@ -667,7 +667,7 @@ pub fn listening(root: &Path, port: u16) -> bool {
 // ---------- the radio control ----------
 
 /// At wcpd start: a flag left by an earlier wcpd (crash, kill) must not make the plug-in report a Wi-Fi network for a
-/// cable start (the plug-in also checks pid= and the age, docs/dual-mode-plugin.md §4).
+/// cable start (the plug-in also checks pid= and the age, docs/design/dual-mode-plugin.md §4).
 fn clear_stale_flag(p: &Path) {
     if std::fs::remove_file(p).is_ok() {
         say(&format!("vmf: removed a stale plug-in flag {} from an earlier run", p.display()));
@@ -1331,7 +1331,7 @@ mod tests {
     fn known_phone_full_sequence_then_end() {
         let (mut c, lines, root) = control("known", true, false);
         c.begin().unwrap();
-        // docs/dual-mode-plugin.md §4: exactly pid=, if=, up= (first field of /proc/uptime), renamed into place
+        // docs/design/dual-mode-plugin.md §4: exactly pid=, if=, up= (first field of /proc/uptime), renamed into place
         let flag = fs::read_to_string(root.join("tmp/wcp/wireless-session")).unwrap();
         let l: Vec<&str> = flag.lines().collect();
         assert_eq!(l.len(), 3, "{flag}");

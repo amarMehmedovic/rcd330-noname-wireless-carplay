@@ -93,7 +93,7 @@ Its reverse-engineering of iOS is someone else's work and has open contradiction
     **[S: reference legacy doc 13]**). In this build it is compiled out.
 - **The stream SETUP parser** **[V, E]**
   - It accepts only types 100, 101 and 110.
-  - Type 102 (buffered media) is skipped silently (`docs/phase3-airplay-server.md` §5.2).
+  - Type 102 (buffered media) is skipped silently (`docs/design/phase3-airplay-server.md` §5.2).
 - **The emulator console agrees** **[E]**: `Main audio setting up PCM/8000/16/1 for default` and
   `Alt audio setting up PCM/44100/16/2`.
 
@@ -205,7 +205,7 @@ The encoder is the harder half: the only open AAC-ELD encoder is fdk-aac (§4).
 ## 4. Decoder and encoder options
 
 Rules: build from source, a licence that fits a GPL-3.0 project, static musl, ARMv7 (i.MX6 **Solo** =
-**one** Cortex-A9 core, `docs/FINDINGS.md`).
+**one** Cortex-A9 core, `docs/research/FINDINGS.md`).
 
 | Option | Licence | Decodes | Encodes | Notes |
 |---|---|---|---|---|
@@ -355,7 +355,7 @@ Two outcomes:
 - files: `libAirPlay.so`, `libAirPlaySupport.so`, `libCarPlayAudio.so`, `lib_aac_dec_arm12_elinux.so`,
   `libgstffmpeg.so`, `libmfw_gst_aacdec.so`.
 
-**Emulator [E]:** `build/phase3-runs/run11.log`, `manual.log`; `docs/phase3-airplay-server.md` §5.2, §10.
+**Emulator [E]:** `build/phase3-runs/run11.log`, `manual.log`; `docs/design/phase3-airplay-server.md` §5.2, §10.
 
 **Reference repo** ([lvalen91/carplayd](https://github.com/lvalen91/carplayd), external; `scripts/fetch-deps.sh` clones it
 into the gitignored `carplayd/`):

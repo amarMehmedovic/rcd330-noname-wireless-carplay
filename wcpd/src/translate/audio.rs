@@ -1,4 +1,4 @@
-//! Audio presets (docs/audio-format-research.md §6 step 2, §9; docs/translator-design.md §5a).
+//! Audio presets (docs/research/audio-format-research.md §6 step 2, §9; docs/design/translator-design.md §5a).
 //!
 //! The SD card's `wcp-audio.txt` (or `WCP_AUDIO_FILE`, or the text of `WCP_AUDIO`) picks what the iPhone is offered:
 //! - `pcm` (default): the radio's own `/info` audio lists, untouched; audio relayed as before. No decoder runs.
@@ -36,7 +36,7 @@ impl Preset {
 
 /// Byte order of the 16-bit PCM between the translator and the radio. The radio's receive path swaps every
 /// sample from big-endian (`Swap16Mem` before the jitter buffer) and its microphone path swaps to big-endian before
-/// `sendto`, so `Big` is what a wired iPhone sends (docs/audio-format-research.md §9.4). `Little` is a card switch
+/// `sendto`, so `Big` is what a wired iPhone sends (docs/research/audio-format-research.md §9.4). `Little` is a card switch
 /// in case the car proves that wrong.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {

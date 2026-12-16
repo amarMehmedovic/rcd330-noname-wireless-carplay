@@ -1,7 +1,7 @@
 # Developer guide
 
 For anyone who wants to build, test or continue this project. It describes the state of the work, how the parts
-fit together, how to build and test them, and the rules every change has to keep. The [README](../README.md) is the
+fit together, how to build and test them, and the rules every change has to keep. The [README](../../README.md) is the
 short version for users.
 
 ## 1. State of the project
@@ -12,7 +12,7 @@ when no cable iPhone is connected and steps aside as soon as one is plugged in.
 
 | Evidence | What it covers |
 |---|---|
-| **Real iPhone** (from a laptop, not the radio) | Wireless AirPlay pairing: transient pair-setup, full pair-setup with a PIN, pair-verify, the encrypted channel ([airplay-pair-test.md](airplay-pair-test.md)) |
+| **Real iPhone** (from a laptop, not the radio) | Wireless AirPlay pairing: transient pair-setup, full pair-setup with a PIN, pair-verify, the encrypted channel ([airplay-pair-test.md](../car/airplay-pair-test.md)) |
 | **Emulator** running the radio's own, unmodified software | Kernel modules, Wi-Fi access point, Bluetooth pairing with a simulated iPhone, the translator with a fake iPhone (CarPlay page opens, video frames reach the screen plug-in, a cable takes over), the update packages installed and removed by the radio's own updater, the Phones button |
 | **Car** | Nothing yet. No package has been flashed on a real radio |
 
@@ -26,9 +26,9 @@ Desay's CarPlay software on the "Desay" variant of this radio (AirPlay 280.33) a
 HomeKit pairing (`/pair-setup`, `/pair-verify`) and Wi-Fi start hooks. mofman's Desay mod only switches them on.
 **The Noname's CarPlay software (210.81) has none of this**: no `/pair-setup`, `/pair-verify`, HomeKit, Ed25519 or
 ChaCha20. It only has the wired MFi-SAP `/auth-setup` and AES (Curve25519 exists, but only inside MFi-SAP; see
-[phase3-airplay-server.md](phase3-airplay-server.md)). So this project adds a **translator**: a program that does the
+[phase3-airplay-server.md](../design/phase3-airplay-server.md)). So this project adds a **translator**: a program that does the
 pairing and encryption towards the iPhone over Wi-Fi and feeds the radio's own CarPlay software a session that looks
-like a cable session. Details: [FINDINGS.md](FINDINGS.md), [translator-design.md](translator-design.md).
+like a cable session. Details: [FINDINGS.md](../research/FINDINGS.md), [translator-design.md](../design/translator-design.md).
 
 ## 2. How the parts fit together
 
@@ -41,7 +41,7 @@ iAP2 authentication → network activate) and, on `CarPlayStart`, the AirPlay se
 `dlopen`; video decoding (VPU) runs inside `carplayd`. The device plug-in takes the network interface name (falls
 back to `usb0`). The screen software (`hmi`) asks for CarPlay over the radio's internal message bus (VMF). `iap2d`
 does wired iAP2; `mfid` owns the Apple chip. Everything runs from `/opt`.
-Details: [phase3-device-plugin.md](phase3-device-plugin.md), [phase3-airplay-server.md](phase3-airplay-server.md).
+Details: [phase3-device-plugin.md](../design/phase3-device-plugin.md), [phase3-airplay-server.md](../design/phase3-airplay-server.md).
 
 ### What this project adds
 
@@ -72,7 +72,7 @@ iPhone makes the translator end its session and stay silent.
 Sound: the radio's 210.81 takes **PCM only**. Over Wi-Fi the iPhone is expected to send AAC-LC (media) and Opus or
 AAC-ELD (voice). The translator can decode (FFmpeg `aac_fixed`, libopus); which layout the iPhone accepts is chosen
 on the SD card (`wcp-audio.txt`: `pcm`, `pcm-typed`, `opus`); the decoders are in the install package's `wcpd`.
-See [audio-format-research.md](audio-format-research.md).
+See [audio-format-research.md](../research/audio-format-research.md).
 
 Load: during every card test (also without the dongle) `wcpd --load-log` writes the radio's CPU, memory and busiest
 processes every 10 s to `/tmp/wcp/load.log`, (our own RAM disk), copied to the card as `wcp-load.txt` (`wcpd/src/loadlog.rs`).
@@ -138,7 +138,7 @@ files under `build/re/` and stop with a clear message if they are missing.
 | Plug-in wrapper | `plugin/test/run_host_test.sh` | build container |
 | Phones list logic | host test in `wcpui/build.sh` (`wcpui/test/host_test.c`) | build container |
 | Install/remove scripts | `package/rehearse.sh` (runs every script on a fake radio folder with busybox and checks every file) | build container |
-| Real iPhone pairing | `test/airplay-pair-test/` ([docs](airplay-pair-test.md)) | a PC on the iPhone's Wi-Fi |
+| Real iPhone pairing | `test/airplay-pair-test/` ([docs](../car/airplay-pair-test.md)) | a PC on the iPhone's Wi-Fi |
 | Whole CarPlay flow in the radio's software | `test/full-emulator/phase3/` | emulator |
 | Update packages through the radio's own updater | `test/full-emulator/update-test/` | emulator |
 
@@ -200,8 +200,8 @@ Pitfalls found so far:
 
 | Package | What it does |
 |---|---|
-| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-WCPF`. Only for radios already on 5614 ([WCPFULL-STEPS.md](WCPFULL-STEPS.md)) |
-| `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Goes on after WCPFULL, once a card test went well; reflashing WCPFULL turns it off ([WCPPHONES-STEPS.md](WCPPHONES-STEPS.md)) |
+| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-WCPF`. Only for radios already on 5614 ([WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md)) |
+| `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Goes on after WCPFULL, once a card test went well; reflashing WCPFULL turns it off ([WCPPHONES-STEPS.md](../car/WCPPHONES-STEPS.md)) |
 | `…_WCPREMOVE.tar` | Removes the wireless part of WCPFULL (and of the old WCPTEST7/8) and WCPPHONES; version mark back to `5614` |
 | `…_WCPPHONESREMOVE.tar` | Removes only the Phones button |
 
@@ -319,7 +319,7 @@ with the VIP, runs `before_app_update.sh`, backs up the updater's own programs a
 `tar -xvf "<pkg>" <item> -C /`, removes the backup, runs `after_app_update.sh`, restores the coding into
 `/opt/stdplus.ini` and restarts. If one `tar` fails, the updater stops right there (later items not extracted, no
 after-script) and leaves `FLAG_UPDATE_HOST_ERROR`: the next start restores the backup and comes back into the
-updater, with the radio's files possibly half-written. Details: [FINDINGS.md](FINDINGS.md),
+updater, with the radio's files possibly half-written. Details: [FINDINGS.md](../research/FINDINGS.md),
 `test/full-emulator/update-test/README.md`.
 
 ### What the updater checks, and who WCPFULL is for (read from the updater's code, 15 Dec 2026)
@@ -369,12 +369,12 @@ Behaviour only; the code positions are in the git-ignored `build/re/NOTES.md`.
   the emulator, or inferred, as the docs do.
 - Every new package keeps the name pattern and the safety rules above, and goes through the rehearsal and, if
   possible, the emulator's updater.
-- Licences: the project is GPL-3.0 (see [THIRD-PARTY.md](../THIRD-PARTY.md) for the code it builds on). Keep
+- Licences: the project is GPL-3.0 (see [THIRD-PARTY.md](../../THIRD-PARTY.md) for the code it builds on). Keep
   GPL-incompatible code (for example fdk-aac) out of published packages.
 
 ## 8. Where to continue
 
-1. **First car run** with WCPFULL and the dongle, following [WCPFULL-STEPS.md](WCPFULL-STEPS.md): dongle IDs, driver
+1. **First car run** with WCPFULL and the dongle, following [WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md): dongle IDs, driver
    load, access point channel, the Apple chip's certificate size, the listen log (which requests the iPhone sends
    over Wi-Fi, which AirPlay profile it accepts), and the translator's timing log.
 2. If the iPhone does not connect with the default profile: rerun with `wcp-airplay.txt` holding `carplay-hk`, then

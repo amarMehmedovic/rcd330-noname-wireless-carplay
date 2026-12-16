@@ -127,7 +127,7 @@ The C code compiled with no changes and no warnings (Apple clang 21).
 | Build | OK, 2 min 8 s (`ninja -j4`, M-series, 10 cores) |
 | Boot to the FM page | **OK**: "88.3 MHz", presets, Band/Station list/Tune/Setup |
 | HMI `VPowerProxy::WS_RUNNING` | at 5.6–7.1 s kernel time |
-| `start_carplay.sh` runs | at 7.1–11.2 s kernel time (Docker, run 19 in `docs/dual-mode-plugin.md`: about 15–25 s) |
+| `start_carplay.sh` runs | at 7.1–11.2 s kernel time (Docker, run 19 in `docs/design/dual-mode-plugin.md`: about 15–25 s) |
 | Guest clock | tracks the wall clock (uptime 234 s after 237 s) |
 | `usb-host` compiled in | yes (`qemu-system-arm -device help` lists it) |
 | libusb on macOS | `-machine none` + `info usbhost`: libusb's macOS backend runs its scan (`LIBUSB_DEBUG=4`), returns zero devices and no error (nothing is plugged in; the Mac shows only its two built-in buses). Claiming a real device: later seen with a bare QEMU (see "Real USB device, bare QEMU"); `usb-host` device created and waits for its device |
@@ -198,7 +198,7 @@ firmware cache with any test layer, `update-state.tar` and `update-stick.img`.)
 
 ## When the dongle arrives (to check, not yet known)
 
-The one-command kit for this is `scripts/desk-test.sh` (owner steps: `docs/WCPFULL-STEPS.md` "Desk test first"); the
+The one-command kit for this is `scripts/desk-test.sh` (owner steps: `docs/car/WCPFULL-STEPS.md` "Desk test first"); the
 steps below are the manual way.
 
 1. Plug it into the Mac. Find its IDs: `system_profiler SPUSBHostDataType` (RTL8821CU is usually `0bda:c820`

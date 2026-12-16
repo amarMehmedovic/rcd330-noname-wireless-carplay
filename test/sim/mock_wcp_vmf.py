@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for radio/vmf/wcp-vmf AND the radio behind it (connect_mgr, HMI), for testing the translator's
 WCP_RADIO_HOOK=vmf on the build machine. wcpd starts it as its VMF helper (WCP_VMF_HELPER) and talks the same
-line protocol (radio/vmf/wcp-vmf.c). Written from the emulator runs of docs/phase3-airplay-server.md §12-§15
+line protocol (radio/vmf/wcp-vmf.c). Written from the emulator runs of docs/design/phase3-airplay-server.md §12-§15
 (M4, M5, C1, R1); NOT from the radio's code, and nothing here proves the real radio behaves so.
 
 What the pretend radio does:

@@ -1,4 +1,4 @@
-//! Timing and frame-rate log of one wireless session (docs/translator-design.md, "Logs (car runs)").
+//! Timing and frame-rate log of one wireless session (docs/design/translator-design.md, "Logs (car runs)").
 //!
 //! The data threads (media.rs, events.rs) only add to the atomics in `Stats`. One reporter thread per session
 //! wakes every `WCP_STAT_SECS` (2 s), turns the counters into one `stat` line and writes it to the translator
@@ -235,7 +235,7 @@ fn share(ns: u64, secs: f64) -> String {
     if secs > 0.0 { format!("{:.0}%", (ns as f64 / 1e9 / secs * 100.0).min(100.0)) } else { "-".into() }
 }
 
-/// The `stat` line (without the log's own prefix). Field meanings: docs/translator-design.md, "Logs".
+/// The `stat` line (without the log's own prefix). Field meanings: docs/design/translator-design.md, "Logs".
 pub fn format_tick(k: &Tick) -> String {
     let d = &k.d;
     let mut s = format!(

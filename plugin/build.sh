@@ -7,7 +7,7 @@
 # The radio's libraries are only linked against, from your update (FW=/fw/<5614 update>.tar, default the first
 # /fw/*5614*.tar) or, without it, from the emulator's unpacked file system. They are unpacked to a temporary
 # folder; nothing from the radio is written into the repo or into build/plugin. Does not touch the emulator.
-# See docs/dual-mode-plugin.md. Nothing built here has run on the real radio.
+# See docs/design/dual-mode-plugin.md. Nothing built here has run on the real radio.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HERE=$ROOT/plugin

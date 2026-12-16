@@ -24,7 +24,7 @@ and must not be published.
 
 ## Code changes
 
-1. Read [docs/DEVELOPING.md](docs/DEVELOPING.md) first, especially the package safety rules and the conventions.
+1. Read [docs/dev/DEVELOPING.md](docs/dev/DEVELOPING.md) first, especially the package safety rules and the conventions.
 2. Keep changes small and explain what you tested and where (unit tests, simulator, emulator, real radio). Say
    plainly what has **not** run on a real radio.
 3. Run the relevant checks before sending a pull request:

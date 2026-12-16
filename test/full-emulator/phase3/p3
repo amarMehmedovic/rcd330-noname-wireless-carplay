@@ -2,7 +2,7 @@
 # EMULATOR ONLY. Manual step 3c commands for pass M (see phase3.sh). Installed as /opt/p3, which is on
 # the PATH of the emulator's console shell. Usage: p3 <command> [seconds]
 #
-# Step 3c, §13 of docs/phase3-airplay-server.md: the HMI keeps the CarPlay page (29) only when it believes a
+# Step 3c, §13 of docs/design/phase3-airplay-server.md: the HMI keeps the CarPlay page (29) only when it believes a
 # CarPlay iPhone is attached by USB and authenticated (a flag in its App-Connect proxy). On the car connect_mgr tells it
 # so (VMF 200:1 "iOS device added, USB device mode", then 201:8 "iOS link step 2 = authentication success").
 # "p3 plug" and "p3 auth" send those messages as connect_mgr would; "p3 unplug" undoes them.
@@ -101,7 +101,7 @@ ramfolder) # the package's programs into a RAM disk at /tmp/wcp, the way run.sh 
     read u1 r < /proc/uptime; : > /tmp/p3-ram
     echo "unpacked and checked $n files into $X: uptime $u0 -> $u1 s; $($PB df -k $T | $B tail -n 1)"
     $B killall wcpd wcpd-audio 2>/dev/null; echo "the next p3 wireless-vmf runs wcpd and wcp-vmf from $X" ;;
-# ---- wireless test (docs/translator-design.md §10 "With the VMF radio side"): every command is a digit-free word,
+# ---- wireless test (docs/design/translator-design.md §10 "With the VMF radio side"): every command is a digit-free word,
 # because the console garbles typed digits (run C1). The translator does the whole radio side itself.
 wireless-vmf|wireless-vmf-again|wireless-vmf-other|wireless-vmf-noconnect|wireless-vmf-cable|wireless-vmf-dongle|wireless-vmf-opus|wireless-vmf-term|wireless-vmf-standby)
     W=/opt/phase3; G=/tmp/wcpt-g; S=${P3_SECS:-40}; F="--timeout 120"

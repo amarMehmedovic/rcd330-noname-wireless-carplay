@@ -6,7 +6,7 @@
  * everything and prints what carplayd hands to the decoder, so apclient can check the decrypted video.
  * Never for the real radio.
  *
- * Test pattern (step 3c, §13 of docs/phase3-airplay-server.md): for every picture that reaches the plug-in
+ * Test pattern (step 3c, §13 of docs/design/phase3-airplay-server.md): for every picture that reaches the plug-in
  * it paints a band across the middle of /dev/fb0 with a bar that moves one step per picture (green after an
  * IDR, orange after a P picture) and a row of 16 small blocks showing the picture count in binary.
  *   - It paints only while everything outside the band and below the status bar is black, i.e. while the

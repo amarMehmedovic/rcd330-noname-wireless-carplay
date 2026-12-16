@@ -1,9 +1,9 @@
 #!/bin/sh
-# WCPTEST8/WCPFULL, test boot only: puts the dual-mode CarPlay plug-in in place (docs/dual-mode-plugin.md) before the
+# WCPTEST8/WCPFULL, test boot only: puts the dual-mode CarPlay plug-in in place (docs/design/dual-mode-plugin.md) before the
 # radio starts its CarPlay programs. Since 16 Dec 2026 ("watch" build) only run.sh starts this, synchronously, as
 # "boot.sh bind", right after it has consumed the one-boot marker (/opt/wcp/state/bind-next-boot, on the radio's root
 # file system; it used to be /pss2/wcp/bind-next-boot, which something on the radio deleted). run.sh writes the marker
-# when it finds an SD card with wcp-test (docs/WCPFULL-STEPS.md); the owner then restarts the radio (two knobs; since
+# when it finds an SD card with wcp-test (docs/car/WCPFULL-STEPS.md); the owner then restarts the radio (two knobs; since
 # W006 nothing of ours restarts it); in the next boot run.sh
 # deletes the marker first and only then calls this. So this script never looks at the marker itself.
 # The first launch.sh line (L1) still names the old /pss2 marker (kept byte for byte, so WCPREMOVE stays the same):

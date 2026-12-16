@@ -1,7 +1,7 @@
 //! The radio side: the plain RTSP connection to the radio's own AirPlay server (carplayd, TCP 5000), the
 //! interface that gets carplayd ready for a cable-less session (kept abstract: whether the translator
 //! replaces `carplay_App` towards carplayd or works beside it is still being decided, step 3c), and the
-//! guard that keeps the translator out of the way of wired CarPlay (docs/translator-design.md §7).
+//! guard that keeps the translator out of the way of wired CarPlay (docs/design/translator-design.md §7).
 use super::rtsp::Msg;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

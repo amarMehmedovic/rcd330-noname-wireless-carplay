@@ -371,7 +371,7 @@ fn main() {
     }
     // `wcpd --translate <iface> <log>`: the translator only (wireless iPhone <-> the radio's carplayd), no
     // Bluetooth. Same profile choice as --listen-only; radio address etc. from the environment
-    // (translate::Config::from_env, docs/translator-design.md).
+    // (translate::Config::from_env, docs/design/translator-design.md).
     if path == "--translate" {
         let a: Vec<String> = std::env::args().collect();
         let iface = a.get(2).cloned().unwrap_or_else(|| "wlan0".into());

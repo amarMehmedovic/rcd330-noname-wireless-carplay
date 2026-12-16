@@ -1,4 +1,4 @@
-//! The `opus` preset's audio paths (audio.rs; docs/translator-design.md §4a). Only used when that preset is on;
+//! The `opus` preset's audio paths (audio.rs; docs/design/translator-design.md §4a). Only used when that preset is on;
 //! the `pcm` and `pcm-typed` presets keep media.rs's plain relay.
 //!
 //! - **102 media** (iPhone: AAC-LC 48 kHz stereo, RTP PT 96, 1024 samples per packet, buffered ~1 s ahead, plus an

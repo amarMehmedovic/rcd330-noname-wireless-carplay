@@ -51,7 +51,7 @@ Marks:
 
 ## 2. How the stock plug-in works (5614)
 
-The full ABI is in `docs/phase3-device-plugin.md` §2–§8. New here:
+The full ABI is in `docs/design/phase3-device-plugin.md` §2–§8. New here:
 
 - **Who loads it, and when [V].**
   - `libCarPlayPlatform.so` calls `dlopen("libCarPlayPlatformDevice.so", RTLD_LAZY)` on **every**
@@ -258,7 +258,7 @@ docker run --rm -v "$PWD":/work -w /work rcd330-build plugin/test/run_host_test.
 ## 7. Installation proposal (superseded: WCPTEST8 does it)
 
 **WCPTEST8 implements this** with a one-boot marker and an automatic restart, because the SD card is mounted
-only after `launch.sh` (see `package/run.sh`, `package/boot.sh`, `docs/WCPFULL-STEPS.md`). The text below is
+only after `launch.sh` (see `package/run.sh`, `package/boot.sh`, `docs/car/WCPFULL-STEPS.md`). The text below is
 the original proposal.
 
 ### Mounts

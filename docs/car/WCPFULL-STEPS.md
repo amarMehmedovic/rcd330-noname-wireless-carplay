@@ -498,7 +498,7 @@ Plus your notes: what the screen showed, and whether the iPhone said anything.
 
 **Optional, same car run (Alps Phase 0):** with `wcp-listen` on the card and SSH working, `tools/alps-phase0.sh` on the
 laptop listens to the radio's own Bluetooth program while you switch Bluetooth off/on on the iPhone. Steps:
-`docs/alps-phase0-steps.md`.
+`docs/car/alps-phase0-steps.md`.
 
 ### Speed numbers in `wcp-translate.txt` (lines with `stat`)
 

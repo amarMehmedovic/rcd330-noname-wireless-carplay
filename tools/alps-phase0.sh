@@ -1,7 +1,7 @@
 #!/bin/bash
-# Alps route, Phase 0 (docs/alps-route-plan.md §6): listen to the radio's own Bluetooth program on the radio's message
+# Alps route, Phase 0 (docs/research/alps-route-plan.md §6): listen to the radio's own Bluetooth program on the radio's message
 # bus while the iPhone reconnects, from the laptop, over SSH, during a WCPFULL card test. Owner steps:
-# docs/alps-phase0-steps.md. No package change: the radio-side half (tools/alps-phase0-radio.sh) is sent over SSH at
+# docs/car/alps-phase0-steps.md. No package change: the radio-side half (tools/alps-phase0-radio.sh) is sent over SSH at
 # each call and runs from RAM; it only listens, and writes only to /tmp and the SD card.
 #
 #   tools/alps-phase0.sh                     start the spy, live view; type a note + Enter to mark the log

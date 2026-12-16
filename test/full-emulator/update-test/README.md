@@ -42,7 +42,7 @@ This needs the report (`TEST END`) of the first run; it has not been used yet.
 
 ## Native Mac emulator (14 Dec 2026)
 
-Same kit, with `--native` (see `docs/NATIVE-EMULATOR.md`). The layers go into the native emulator's own cache
+Same kit, with `--native` (see `docs/dev/NATIVE-EMULATOR.md`). The layers go into the native emulator's own cache
 (`~/rcd330-native-emu`), the stick is a FAT32 image attached as a real USB stick (`--usb`), not a loop file.
 
     E=test/full-emulator/update-test/emu.sh
@@ -111,12 +111,12 @@ the VIP answers. The emulated VIP never answers update messages.
   (adds the result to that state), `UT_WCPUI=1 layer installed --native` (normal boot; adds the emulator's GL
   extras and a stand-in back end, the add-on itself comes in through the installed `launch.sh` line), then
   `layer flash …_WCPREMOVE.tar --state --native`.
-- Results: `docs/phones-button-research.md` §12; logs and screens in `build/phones-research/step3/`.
+- Results: `docs/research/phones-button-research.md` §12; logs and screens in `build/phones-research/step3/`.
 - Give `state` a log path without spaces.
 - Card-test restart (14 Dec 2026): `UT_WCPUI=1 UT_CARDTEST=1 emu.sh layer installed --native` boots the installed
   state with a stand-in SD card (`cardtest-card.sh`) and a reporting `reboot` (`cardtest-reboot.sh`); the wireless
   package's real `run.sh` arms the card and asks for the restart; `CARDTEST` lines show what is left for the
-  next boot. Results: `docs/phones-button-research.md` §12.
+  next boot. Results: `docs/research/phones-button-research.md` §12.
 
 - Desk kit (15 Dec 2026, `scripts/desk-test.sh`): `UT_STATE=desk-state.tar UT_CARDTEST=2 UT_CARDDIR=/native-cache/desk-card
   UT_CARDKB=8192 emu.sh layer installed --native` boots the test boot from the kit's own state file with exactly the card
@@ -162,7 +162,7 @@ Results (logs and screens in `build/phase3-runs/space-guard-native/`, WCPFULL 8a
 ## Compressed programs, RAM disk, system report (15 Dec 2026, native, WCPFULL 68824558…)
 
 After the first flash on the car (31452 KiB free there, the old package needed 32472): our programs are one archive on
-flash (`/opt/wcp/programs.tar.xz`), unpacked by `run.sh` into a tmpfs of our own at `/tmp/wcp` (docs/DEVELOPING.md
+flash (`/opt/wcp/programs.tar.xz`), unpacked by `run.sh` into a tmpfs of our own at `/tmp/wcp` (docs/dev/DEVELOPING.md
 "Flash budget"). Logs, screens and the emulator's `wcp-install.txt` are in gitignored `build/phase3-runs/compressed-native/`.
 
 - **The emulator's `/bin/mount` shim ignores every mount under `/tmp`** (exit 0, nothing mounted). The shipped scripts

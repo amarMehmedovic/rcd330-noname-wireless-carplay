@@ -1,5 +1,5 @@
 # Build environment: the same Ubuntu 24.04 (x86-64) the work was done on.
-# On an Apple-silicon Mac it runs under Rosetta; see docs/SETUP-MAC.md.
+# On an Apple-silicon Mac it runs under Rosetta; see docs/dev/SETUP-MAC.md.
 FROM --platform=linux/amd64 ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive

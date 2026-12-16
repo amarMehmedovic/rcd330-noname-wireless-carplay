@@ -1,7 +1,7 @@
 # Kernel patches
 
 Patches and one header for the radio's Linux 3.0.35 tree and the RTL8821CU driver. How they are applied:
-[docs/BUILDING.md](../../docs/BUILDING.md) ("Kernel modules").
+[docs/dev/BUILDING.md](../../docs/dev/BUILDING.md) ("Kernel modules").
 
 | File | Applies to | What it does |
 |---|---|---|

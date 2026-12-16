@@ -3,7 +3,7 @@
 Two fixes for the RCD 330 emulator's QEMU (dmaniaa's fork [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330)).
 `scripts/build-native-emulator.sh` applies them. They are also kept as commits in a fork,
 [amarMehmedovic/qemu-rcd330](https://github.com/amarMehmedovic/qemu-rcd330/tree/wireless-carplay-fixes) (branch
-`wireless-carplay-fixes`). Background: [docs/NATIVE-EMULATOR.md](../../docs/NATIVE-EMULATOR.md).
+`wireless-carplay-fixes`). Background: [docs/dev/NATIVE-EMULATOR.md](../../docs/dev/NATIVE-EMULATOR.md).
 
 **Both are upstream since qemu-rcd330 `95c4ccd8a3`** (15 Dec 2026, merge of PR #1, review follow-ups included). The build
 script checks each patch first: if it reverts cleanly it is already in and is skipped; if it applies it is applied; if

@@ -6,7 +6,7 @@
  * reply arrives, carplayd aborts on a mutex assertion in libiap2's RPCAddReceiveMsgClient (seen in
  * the emulator, December 2026). This stand-in answers without mfid: a dummy certificate and an
  * all-zero 128-byte signature. Anything that checks them (an iPhone's /auth-setup) will fail; the
- * session itself does not need them (see docs/phase3-airplay-server.md). Never for the real radio.
+ * session itself does not need them (see docs/design/phase3-airplay-server.md). Never for the real radio.
  *
  * Interface, from the stock plug-in and libAirPlaySupport's APSMFiPlatform_* callers:
  *   int  CarPlayMFIInit(void)                          -> 0

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rebuilds everything from source: sysroot, kernel modules, Wi-Fi driver, userland, wcpd and the
-# update packages. Run inside the build container (see docs/SETUP-MAC.md) or on Ubuntu 24.04.
+# update packages. Run inside the build container (see docs/dev/SETUP-MAC.md) or on Ubuntu 24.04.
 #
 #   FW=/path/to/std_plus_pss-6_5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar scripts/build-all.sh
 #
@@ -114,7 +114,7 @@ stage_userland() {
     for f in rtl8821c_fw.bin rtl8821c_config.bin; do zstd -dfq "$B/fw/lib/firmware/rtl_bt/$f.zst" -o "$OUT/$f"; done
 }
 
-# SSH for the owner's debugging rounds (docs/WCPFULL-STEPS.md "SSH"): Dropbear from the pinned official release
+# SSH for the owner's debugging rounds (docs/car/WCPFULL-STEPS.md "SSH"): Dropbear from the pinned official release
 # tarball (fetch-deps.sh dropbear), static ARM (musl), one multi-call binary with only the server and dropbearkey ->
 # build/out/dropbearmulti (run as "dropbearmulti dropbear ..." / "dropbearmulti dropbearkey ..."). Build options:
 # userland/dropbear-localoptions.h (keys only: password login not compiled in). One small source change,
@@ -156,7 +156,7 @@ stage_wcpd() {
     env -u CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABI_LINKER /usr/lib/rust-1.91/bin/cargo test -q --release 2>&1 | grep "test result"
 }
 
-# ---- audio decoders for the translator (docs/audio-format-research.md §9). In the default run since 15 Dec 2026:
+# ---- audio decoders for the translator (docs/research/audio-format-research.md §9). In the default run since 15 Dec 2026:
 # the packages ship wcpd-audio as wcpd inside /opt/wcp/programs.tar.xz (without wcp-audio.txt on the card it behaves like the plain wcpd).
 # Rebuilding only the decoder wcpd and the packages: scripts/build-all.sh codecs wcpd_audio package
 # Source offer (LGPL/BSD): the exact tarballs (fetch-deps.sh codecs, sha256 pinned there) and the configure lines
@@ -238,7 +238,7 @@ stage_wcpui() {
     fi
 }
 
-# WCPFULL is the only install package (owner's decision, 15 Dec 2026; docs/WCPFULL-STEPS.md): the whole stock 5614
+# WCPFULL is the only install package (owner's decision, 15 Dec 2026; docs/car/WCPFULL-STEPS.md): the whole stock 5614
 # update plus our files, only for radios already on 5614. build.py still makes WCPTEST8, but only as the build
 # intermediate build_full.py takes opt/wcp and the install steps from; it never goes to flash/.
 stage_package() {

@@ -1,4 +1,4 @@
-//! Stream SETUP and TEARDOWN for the `opus` audio preset (audio.rs, transcode.rs; docs/translator-design.md §4a).
+//! Stream SETUP and TEARDOWN for the `opus` audio preset (audio.rs, transcode.rs; docs/design/translator-design.md §4a).
 //! The `pcm` and `pcm-typed` presets never come here: mod.rs keeps its plain relay for them.
 //!
 //! The radio has two audio streams, 100 (main, with the microphone) and 101 (alerts). A wireless iPhone has three:

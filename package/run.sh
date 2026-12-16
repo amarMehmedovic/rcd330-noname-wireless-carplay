@@ -1,6 +1,6 @@
 #!/bin/sh
 # WCPTEST8/WCPFULL: wireless CarPlay test. Does nothing unless an SD card holds wcp-test (or, in the test boot that
-# follows, wcp-test.armed). See docs/WCPFULL-STEPS.md.
+# follows, wcp-test.armed). See docs/car/WCPFULL-STEPS.md.
 #
 # "Watch" build (16 Dec 2026). The car showed that the radio rarely starts from cold (Linux stays up in standby), so
 # looking for the card only in the first 5 minutes after a start missed it. Now launch.sh's second line (L2) starts
@@ -530,7 +530,7 @@ if [ -n "$PASS" ]; then
 else
     say "no Wi-Fi password could be made (random source or tools missing): the access point is not started"
 fi
-# ---- our programs: from the archive on flash into the RAM disk (docs/DEVELOPING.md "Flash budget"). The archive's
+# ---- our programs: from the archive on flash into the RAM disk (docs/dev/DEVELOPING.md "Flash budget"). The archive's
 # SHA-256 must be the one the install-time manifest lists, and after unpacking every file must match the manifest
 # inside the archive. Anything else: logged, the folder removed, and the test ends here (nothing of ours runs).
 ticks() { read _u _r < ${R}/proc/uptime; echo "${_u%.*}${_u#*.}"; }   # 1/100 s
@@ -577,7 +577,7 @@ else
     case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
     exit 0
 fi
-# ---- load log (docs/WCPFULL-STEPS.md "Load log"): the radio's CPU, memory and busiest processes every 10 s, for
+# ---- load log (docs/car/WCPFULL-STEPS.md "Load log"): the radio's CPU, memory and busiest processes every 10 s, for
 # the whole test, with or without the dongle (wcpd --load-log: reads /proc itself, no child processes; writes only
 # to /tmp/wcp/load.log, which copylogs puts on the card as wcp-load.txt). Stopped with TERM at the end (summary).
 rm -f $T/load.log
@@ -955,7 +955,7 @@ elif [ -e ${R}/sys/class/bluetooth/hci0 ]; then
             # An empty file named wcp-nokey on the card leaves the car's pairing key out (older-security check).
             [ -f "$C/wcp-nokey" ] && echo WCP_PROBE_KEY=0
         else
-            # The translator (docs/translator-design.md): iPhone over Wi-Fi <-> the radio's own CarPlay, which it
+            # The translator (docs/design/translator-design.md): iPhone over Wi-Fi <-> the radio's own CarPlay, which it
             # starts with VMF messages through wcp-vmf (§7a). Its VMF log goes straight to the card.
             echo WCP_TRANSLATE=1
             echo WCP_TRANSLATE_LOG=$T/translate.log

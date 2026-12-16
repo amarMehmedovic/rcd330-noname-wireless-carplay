@@ -1,7 +1,7 @@
 /* EMULATOR ONLY. Declarations for the radio's own /opt/lib/libCarPlayClient.so (software 5614,
  * "CP_INTERFACE_2.0_1.0_210.81_R6", API1.9_PLATFORM1.7), as the test client cpclient.c calls it.
  * No code from the radio is included here: only the structures a caller passes and what the fields mean.
- * Behaviour notes: docs/phase3-device-plugin.md, section 11.
+ * Behaviour notes: docs/design/phase3-device-plugin.md, section 11.
  *
  * Transport: libCarPlayClient talks to carplayd over TCP 127.0.0.1:3722 (IPCClientCreate/Start
  * from libAirPlaySupport.so, called inside CarPlayCreate). Requests are binary plists, opcodes:

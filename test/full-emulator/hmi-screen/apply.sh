@@ -20,7 +20,7 @@
 #
 # Run inside the build container, after scripts/build-emulator.sh.
 #
-# Native Mac emulator (docs/NATIVE-EMULATOR.md): run on the Mac with --native (or NATIVE=1), e.g.
+# Native Mac emulator (docs/dev/NATIVE-EMULATOR.md): run on the Mac with --native (or NATIVE=1), e.g.
 #   test/full-emulator/hmi-screen/apply.sh none --native    # plain native rootfs (no Docker needed)
 #   test/full-emulator/hmi-screen/apply.sh label --native   # built in the rcd330-build container, then stacked
 #                                                           # on the native cache's rootfs.base.cpio.gz
@@ -55,13 +55,13 @@ for what in "$@"; do
             -I"$RE" -shared -fPIC -nostdlib -Wl,-s -o "$O/layer/opt/lib/libhmi_diag.so" "$HERE/hmi_diag.c" \
             "$ROOT/test/full-emulator/glibc213_compat.c" "$L/libdl.so.2" "$L/libpthread.so.0" "$L/libc.so.6" -lgcc
         preload="$preload /opt/lib/libhmi_diag.so" ;;
-    phones)   # proof of concept: Phones button on App-Connect (../phones-poc/wcpui_poc.c, docs/phones-button-research.md)
+    phones)   # proof of concept: Phones button on App-Connect (../phones-poc/wcpui_poc.c, docs/research/phones-button-research.md)
         arm-linux-gnueabi-gcc-9 -O2 -march=armv7-a -mfpu=vfpv3 -mfloat-abi=softfp -U_TIME_BITS -U_FILE_OFFSET_BITS \
             -shared -fPIC -nostdlib -Wl,-s -o "$O/layer/opt/lib/libwcpui_poc.so" \
             "$ROOT/test/full-emulator/phones-poc/wcpui_poc.c" \
             "$ROOT/test/full-emulator/glibc213_compat.c" "$L/libdl.so.2" "$L/libpthread.so.0" "$L/libc.so.6" "$L/librt.so.1" -lgcc
         preload="$preload /opt/lib/libwcpui_poc.so" ;;
-    redraw)   # Phones button step 1: redraw test (../phones-poc/wcpui_redraw_test.c, docs/phones-button-research.md §8)
+    redraw)   # Phones button step 1: redraw test (../phones-poc/wcpui_redraw_test.c, docs/research/phones-button-research.md §8)
         RE=$ROOT/build/re/phones; [ -f "$RE/redraw_test.h" ] || RE=/re-phones   # --native: mounted by ../native.sh
         [ -f "$RE/redraw_test.h" ] || { echo "missing build/re/phones/redraw_test.h (5614-only numbers, kept out of the repository)" >&2; exit 1; }
         arm-linux-gnueabi-gcc-9 -O2 -Wall -march=armv7-a -mfpu=vfpv3 -mfloat-abi=softfp -U_TIME_BITS -U_FILE_OFFSET_BITS \
@@ -69,7 +69,7 @@ for what in "$@"; do
             "$ROOT/test/full-emulator/phones-poc/wcpui_redraw_test.c" \
             "$ROOT/test/full-emulator/glibc213_compat.c" "$L/libdl.so.2" "$L/libpthread.so.0" "$L/libc.so.6" "$L/librt.so.1" -lgcc
         preload="$preload /opt/lib/libwcpui_redraw.so" ;;
-    wcpui)   # the Phones add-on (wcpui/, docs/phones-button-research.md §9). Emulator stand-ins for step 3's
+    wcpui)   # the Phones add-on (wcpui/, docs/research/phones-button-research.md §9). Emulator stand-ins for step 3's
              # launch.sh change: the stub is loaded through /etc/ld.so.preload (the emulator's init owns
              # LD_PRELOAD), and a copy of the stock launch.sh gets the marker line before pwr_agent (same
              # conditions as §7.5, but 600 s instead of 60 s: the emulator boots slowly), then check.sh and the

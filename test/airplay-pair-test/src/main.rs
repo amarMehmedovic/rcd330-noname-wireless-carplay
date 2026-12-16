@@ -4,7 +4,7 @@
 //! Purpose: run wcpd's HomeKit pairing code `wcpd/src/hap.rs` (pair-setup SRP-6a 3072/SHA-512 normal
 //! and transient, pair-verify X25519/Ed25519, ChaCha20-Poly1305 control channel) against real iOS for
 //! the first time, and log every request and response. There is no FairPlay here, so no picture is
-//! expected: the log shows how far iOS gets. See docs/airplay-pair-test.md.
+//! expected: the log shows how far iOS gets. See docs/car/airplay-pair-test.md.
 //!
 //! Runs on Windows 10/11, macOS and Linux:  cd test/airplay-pair-test && cargo run --release -- [options]
 //! (It used to be planned as the wcpd example `mac_airplay_pair`; it is a separate crate so that it does
@@ -1162,7 +1162,7 @@ impl Conn {
                     ));
                     if c.full_pairing() {
                         if flags & 0x10 != 0 {
-                            progress("the iPhone chose TRANSIENT pairing although bit 48 is off: try the next step in docs/airplay-pair-test.md");
+                            progress("the iPhone chose TRANSIENT pairing although bit 48 is off: try the next step in docs/car/airplay-pair-test.md");
                         } else {
                             progress(&format!("full (non-transient) pair-setup started: the PIN is {}", c.pin));
                         }
@@ -1242,7 +1242,7 @@ impl Conn {
                 Reply { switch, ..Reply::octets(reply) }
             }
             ("POST", "/pair-setup-pin") => {
-                progress("pair-setup-pin: the iPhone chose the OLD AirPlay 1 PIN pairing (SRP-2048/SHA-1), which hap.rs does not do: try the next step in docs/airplay-pair-test.md");
+                progress("pair-setup-pin: the iPhone chose the OLD AirPlay 1 PIN pairing (SRP-2048/SHA-1), which hap.rs does not do: try the next step in docs/car/airplay-pair-test.md");
                 Reply::status("501 Not Implemented")
             }
             ("POST", "/pair-pin-start") => {

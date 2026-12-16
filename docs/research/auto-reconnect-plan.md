@@ -20,7 +20,7 @@ Tags: **[car]** seen on the real radio, **[emu]** seen in the emulator, **[code]
 3. iAP2 over RFCOMM. The Apple chip authenticates. The radio sends the Wi-Fi details (0x5703) and **CarPlayStartSession
    0x4301**: SSID, password, channel, IP, port, `deviceid` (the dongle's Wi-Fi MAC), and the car's public key [code].
 4. The iPhone joins the AP and connects to the translator: pair-verify, auth-setup, SETUP, and so on
-   (`docs/translator-design.md` §3) [emu with the fake iPhone].
+   (`docs/design/translator-design.md` §3) [emu with the fake iPhone].
 
 **Second start with a phone that is already paired** [code]:
 - `wcpd` reloads the saved link keys into the kernel (mgmt Load Link Keys).
@@ -102,7 +102,7 @@ after the car is switched on" [mofman docs].
 
 ## 6. Next step (no code change)
 
-On the dongle trip (`docs/DONGLE-TRIP.md`), across two car visits:
+On the dongle trip (`docs/car/DONGLE-TRIP.md`), across two car visits:
 
 1. Visit 1: `wcp-test` with a fixed password as its first line (8–63 characters; the arm rename keeps the line).
    Pair the iPhone, get a session.

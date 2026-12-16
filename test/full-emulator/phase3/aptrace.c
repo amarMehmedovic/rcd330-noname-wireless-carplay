@@ -17,8 +17,8 @@
  *   AirPlayReceiverSessionChangeModes, AirPlayReceiverSessionRequestUI,
  *   AirPlayReceiverSessionSetScreenResourceState / SetAudioResourceState   (carplayd -> libAirPlay)
  *   AirPlayReceiverSessionScreen_SendCommand -> the screen receiver's internal command byte ('r', 'f', ...)
- * Argument lists follow the call sites in libAirPlay (see docs/phase3-airplay-server.md, section 10).
- * Audio byte order (docs/audio-format-research.md §9.4), also through a PLT slot (libAirPlaySupport):
+ * Argument lists follow the call sites in libAirPlay (see docs/design/phase3-airplay-server.md, section 10).
+ * Audio byte order (docs/research/audio-format-research.md §9.4), also through a PLT slot (libAirPlaySupport):
  *   Swap16Mem(src, len, dst)                 -> every 16-bit sample swapped between the network's big-endian and
  *                                               the CPU; logs the caller (library + offset: which libAirPlay path),
  *                                               the length and the first bytes before and after, for the first 16

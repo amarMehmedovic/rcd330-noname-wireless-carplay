@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for the radio's own AirPlay server (carplayd, 210.81, TCP 5000), for testing the translator
 on the build machine. Written from what the radio's real carplayd did in our emulator
-(docs/phase3-airplay-server.md §10-§11), independently of the Rust code, with Python's `cryptography`.
+(docs/design/phase3-airplay-server.md §10-§11), independently of the Rust code, with Python's `cryptography`.
 
 What it checks, as the real radio would see it:
   - plain RTSP only (no pairing, no FairPlay); `/auth-setup` body is 33 bytes (01 + X25519 key);

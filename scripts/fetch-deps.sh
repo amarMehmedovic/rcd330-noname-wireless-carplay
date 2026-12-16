@@ -2,7 +2,7 @@
 # Fetches the pinned third-party sources this project builds against.
 #   scripts/fetch-deps.sh          the sources of the default build (unchanged)
 #   scripts/fetch-deps.sh codecs   only the audio codec sources for `scripts/build-all.sh codecs`
-#                                  (docs/audio-format-research.md §9): FFmpeg and libopus release tarballs from
+#                                  (docs/research/audio-format-research.md §9): FFmpeg and libopus release tarballs from
 #                                  their official sites, into build/src/codecs/, checked against pinned SHA-256
 #   scripts/fetch-deps.sh dropbear only the SSH server source for `scripts/build-all.sh dropbear` (debugging SSH
 #                                  during the card test, docs/WCPTEST8-STEPS.md): the official release tarball from

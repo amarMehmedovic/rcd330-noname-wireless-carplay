@@ -20,9 +20,9 @@ build machine against test stand-ins (§9).
 | **[W n]** | Seen on the wire, or in the receiver's plaintext debug log, of two **real wireless CarPlay sessions** (iOS 27, iPhone18,4, against a Carlinkit CPC200-CCPA head unit with AirTunes 320.17, captured 2026-06-10). Source: lvalen91/carplayd branch `legacy`, `docs/n_*.md` (n = 24–37; 36 is the summary). Read with `git -C carplayd show origin/legacy:docs/…`. |
 | **[RC file]** | lvalen91/carplayd `vendor/ncm_carplayd/receiver_core/crates/…` code. This is a **wired** (USB-NCM) receiver, but it ran full sessions against live iOS 27. It is a protocol reference only; no code was copied. |
 | **[FX]** | `…/receiver/tests/fixtures_setup_session.bin`: a captured iOS 27 session SETUP plist (wired). |
-| **[E]** | Seen in **our emulator** with the radio's own 5614 `carplayd` (`docs/phase3-airplay-server.md` §10–§11). |
+| **[E]** | Seen in **our emulator** with the radio's own 5614 `carplayd` (`docs/design/phase3-airplay-server.md` §10–§11). |
 | **[V]** | Our static reading of the radio's binaries (phase-3 docs). |
-| **[P13]** | Our real-iPhone pairing test, 13 Dec 2026 (`docs/airplay-pair-test.md`). |
+| **[P13]** | Our real-iPhone pairing test, 13 Dec 2026 (`docs/car/airplay-pair-test.md`). |
 | **[I]** | Inferred: nobody has seen it. |
 
 Where sources disagree, both are given and the code handles both.
@@ -570,7 +570,7 @@ underruns …; RTCP …`. At session start: `audio preset: opus (from file …):
 - `wcp-vmf` builds for ARM against the firmware's library (glibc 2.4 symbols only); its line protocol was checked on
   the build machine against a stand-in library. **Never run against the real VMF** (emulator or radio).
 
-- WCPTEST8 (`package/run.sh`, `docs/WCPFULL-STEPS.md`) sets `WCP_TRANSLATE=1`, `WCP_RADIO_HOOK=vmf`,
+- WCPTEST8 (`package/run.sh`, `docs/car/WCPFULL-STEPS.md`) sets `WCP_TRANSLATE=1`, `WCP_RADIO_HOOK=vmf`,
   `WCP_VMF_HELPER=/opt/wcp/wcp-vmf` and `WCP_CARD_DIR=<card>` in `ap.env`, so `wcp-vmf.txt` goes to the card.
 
 ## 8. Translator-side choices that are inferred
@@ -725,7 +725,7 @@ Nothing here has run in the emulator. The two programs have only run on the buil
 In `layer)`, next to the `cpclient` copy:
 
 ```sh
-    # translator end-to-end (docs/translator-design.md §10): ARM wcpd + the Rust fake iPhone, both static musl
+    # translator end-to-end (docs/design/translator-design.md §10): ARM wcpd + the Rust fake iPhone, both static musl
     for f in wcpd fake-iphone; do
         if [ -f "$B/fake-iphone/$f" ]; then install -m 755 "$B/fake-iphone/$f" "$O/layer/opt/phase3/$f"
         else echo "note: no build/fake-iphone/$f (test/sim/fake-iphone-rs/build.sh)" >&2; fi
@@ -749,7 +749,7 @@ In `layer)`, next to the `cpclient` copy:
 These names do not clash with the current `p3` commands.
 
 ```sh
-wireless-up)   # start the translator once per boot (docs/translator-design.md §10); guard tree in /tmp/wcpt-g
+wireless-up)   # start the translator once per boot (docs/design/translator-design.md §10); guard tree in /tmp/wcpt-g
     G=/tmp/wcpt-g
     $B pidof wcpd >/dev/null && { echo "translator already running"; exit 0; }
     $B mkdir -p $G/sys/class/net/lo $G/proc/net /tmp/wcp-state /tmp/fp-state
@@ -944,7 +944,7 @@ timeout must allow it); and that the HMI log shows no 129:2 during the session (
   step 3 and the remove after it.
   - The working tree now has `WCP_RADIO_HOOK=vmf` (`wcpd/src/translate/vmf.rs`, uncommitted, written by
     another helper). It sends these messages through a C helper `wcp-vmf` (`radio/vmf/`) and writes the flag
-    file of the dual-mode device plug-in (`plugin/`, `docs/dual-mode-plugin.md`).
+    file of the dual-mode device plug-in (`plugin/`, `docs/design/dual-mode-plugin.md`).
   - None of that is in the binary built here, which comes from commit 03fcb9d.
   - Once it is committed:
     - rebuild with `build.sh`;

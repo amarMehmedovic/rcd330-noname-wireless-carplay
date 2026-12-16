@@ -1,6 +1,6 @@
 #!/bin/sh
-# Translator radio hook (WCP_RADIO_HOOK, see docs/translator-design.md section 6) for the dual-mode device
-# plug-in. NOT RUN ON THE REAL RADIO YET. See docs/dual-mode-plugin.md, "How the translator says wireless".
+# Translator radio hook (WCP_RADIO_HOOK, see docs/design/translator-design.md section 6) for the dual-mode device
+# plug-in. NOT RUN ON THE REAL RADIO YET. See docs/design/dual-mode-plugin.md, "How the translator says wireless".
 #
 #   wcp-radio-hook.sh begin   write the wireless flag, run $WCP_HOOK_START (the VMF part, e.g. the
 #                             200:1 / 201:8 / 129:14 / 129:20 sequence of phase3-airplay-server.md section 14),

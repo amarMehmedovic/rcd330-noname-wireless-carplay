@@ -1,4 +1,4 @@
-//! The `/info` the iPhone gets (docs/translator-design.md §5): the radio's own `/info` (or the values the
+//! The `/info` the iPhone gets (docs/design/translator-design.md §5): the radio's own `/info` (or the values the
 //! emulator showed, if the radio cannot be asked), with the translator's identity and the keys a wireless
 //! iPhone needs that 210.81 does not send (`displays`, `hidDevices`, `modes`).
 use super::plist::Value;
@@ -28,7 +28,7 @@ impl Default for Display {
 
 pub const DISPLAY_UUID: &str = "e5f7a68d-0000-4000-8000-00000000c330";
 
-/// What the radio's `/info` held in the emulator (docs/phase3-airplay-server.md §10), for when the radio
+/// What the radio's `/info` held in the emulator (docs/design/phase3-airplay-server.md §10), for when the radio
 /// cannot be asked before the iPhone wants `/info`.
 pub fn radio_fallback() -> Value {
     Value::dict(vec![

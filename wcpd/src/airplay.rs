@@ -14,7 +14,7 @@
 //!                     Carlinkit CPC200-CCPA's live Bonjour value, which carplayd's receiver used for a
 //!                     working CarPlay session (rx_connect.rs, info.rs; they cite Apple's SDK
 //!                     AirPlayReceiverServer.c building Car + CarPlayControl + HKPairingAndEncrypt). Its low
-//!                     word equals this radio's own 210.81 value (0x1_44440B80, docs/phase3-airplay-server.md);
+//!                     word equals this radio's own 210.81 value (0x1_44440B80, docs/design/phase3-airplay-server.md);
 //!                     the high word adds 37 and 38 to the radio's bit 32. No bit 46/47/48: no source shows a
 //!                     car setting them. flags 0x4 and protovers 1.0 as the CCPA; srcvers 280.33.11 (Desay's
 //!                     CarPlay software, which has HomeKit pairing), model RCD330 as before.

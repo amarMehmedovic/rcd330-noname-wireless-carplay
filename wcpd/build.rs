@@ -1,4 +1,4 @@
-//! Links the audio codec libraries when the `codecs` feature is on (docs/audio-format-research.md §9). Nothing
+//! Links the audio codec libraries when the `codecs` feature is on (docs/research/audio-format-research.md §9). Nothing
 //! happens without the feature. The libraries come from `scripts/build-all.sh codecs`: build/codecs/arm/lib for the
 //! radio (armv7 musl), build/codecs/host/lib for everything else (the build machine's tests); WCP_CODECS_DIR overrides.
 fn main() {

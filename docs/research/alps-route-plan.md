@@ -301,7 +301,7 @@ The fake iPhone (`test/sim/fake-iphone-rs`) needs a socket transport instead of 
 | C5 | Package + `launch.sh` | `package/after_install.sh` / `full_after.sh` (two gated lines around the power-manager line), `package/after_remove.sh`, `package/run.sh` (`wcp-bt.txt`, Alps marker on boot 1, no dongle Bluetooth in Alps mode, log `wcp-alps.txt`), `package/boot.sh` (consume marker), `MANIFEST.sha256` | 2–3 days | C1, C2 | `package/rehearse.sh` new checks (stock bytes after undo, `/bin/sh -n`, Phones on/off in every order, reflash); native updater: WCPFULL install + WCPREMOVE → stock md5 |
 | C6 | Emulator Alps SPP | `scripts/patches/qemu-alps-spp.patch`, socket bridge for the fake iPhone | 2–4 days + 1 | – | 5614 `bt` accepts SPP, `media` hooked/unhooked, `p3 alps-*` passes |
 
-Package rules ([DEVELOPING.md](DEVELOPING.md) §6) all hold:
+Package rules ([DEVELOPING.md](../dev/DEVELOPING.md) §6) all hold:
 - WCPFULL stays the only install package;
 - stock members are byte-identical;
 - every runtime step is card-gated;

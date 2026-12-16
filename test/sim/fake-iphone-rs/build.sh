@@ -1,6 +1,6 @@
 #!/bin/bash
 # TEST ONLY. Builds the Rust fake wireless iPhone (host build + unit tests, then a static ARM build) and an ARM
-# wcpd beside it, into build/fake-iphone/ (the emulator run of docs/translator-design.md §10 takes both from
+# wcpd beside it, into build/fake-iphone/ (the emulator run of docs/design/translator-design.md §10 takes both from
 # there). Run inside the build container, after scripts/build-all.sh has made the musl sysroot:
 #
 #   docker run --rm -v "$PWD":/work -v rcd330-build:/work/build rcd330-build test/sim/fake-iphone-rs/build.sh

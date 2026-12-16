@@ -1,4 +1,4 @@
-//! Every key and cipher the translator uses, on both sides. Sources (see docs/translator-design.md §4):
+//! Every key and cipher the translator uses, on both sides. Sources (see docs/design/translator-design.md §4):
 //!
 //! iPhone side (Wi-Fi, HomeKit-paired AirPlay; protocol reference lvalen91/carplayd
 //! `vendor/ncm_carplayd/receiver_core/crates/{receiver/src/stream.rs, rtsp/src/control.rs, receiver/src/session.rs}`):
@@ -10,7 +10,7 @@
 //!   64-bit LE counter of opcode-0 frames;
 //! - audio RTP: payload = ciphertext | tag16 | nonce8 (LE), AAD = RTP header bytes 4..12 (timestamp, SSRC).
 //!
-//! Radio side (seen in the emulator, docs/phase3-airplay-server.md §5, §10): no `ekey`, so the master key is 16
+//! Radio side (seen in the emulator, docs/design/phase3-airplay-server.md §5, §10): no `ekey`, so the master key is 16
 //! zero bytes; screen key/IV = SHA-512("AirPlayStreamKey"/"AirPlayStreamIV" + decimal id | master)[0..16];
 //! AES-128-CTR, big-endian counter, one keystream for all opcode-0 bodies of the connection; audio is plain.
 use aes::cipher::{KeyIvInit, StreamCipher};
@@ -182,7 +182,7 @@ mod tests {
     }
 
     /// Seen in the emulator: the radio's own libAirPlay derived exactly this for streamConnectionID
-    /// 20015998341291 without an ekey (aptrace, docs/phase3-airplay-server.md §10).
+    /// 20015998341291 without an ekey (aptrace, docs/design/phase3-airplay-server.md §10).
     #[test]
     fn radio_screen_key_matches_the_radio() {
         let (k, iv) = radio_screen_key(20015998341291, &[0; 16]);

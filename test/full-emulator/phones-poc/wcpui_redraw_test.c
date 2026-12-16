@@ -1,5 +1,5 @@
 /* EMULATOR ONLY (never on the radio, never in a package). Step 1 of the Phones button work: the redraw test from
- * docs/phones-button-research.md §7.1; results in §8.
+ * docs/research/phones-button-research.md §7.1; results in §8.
  * Questions: (1) can a thread of ours make hmi put out one frame when we want it, and (2) does hmi's own layer
  * list tell reliably that App-Connect alone is on top?
  * Every number that is only valid for the owner's 5614 hmi (positions, expected code words) comes from a header

@@ -157,7 +157,7 @@ passm() {   # manual step 3c: same start as pass E, then a shell on the console 
     $B pkill -f clear-cache.sh 2>/dev/null   # the radio's cache cleaner only prints "free/awk: not found" here
     $B killall -9 carplayd 2>/dev/null; sleep 1
     if [ "$DP" = wrap ]; then
-        # dual-mode plug-in (docs/dual-mode-plugin.md §8): the stock plug-in stays at its path; wcpbind binds the
+        # dual-mode plug-in (docs/design/dual-mode-plugin.md §8): the stock plug-in stays at its path; wcpbind binds the
         # wrapper over it before anything loads it. Log: /tmp/wcp/devplugin.log
         $B cp /opt/phase3/stock-device.so "$PLUG"
         mkdir -p /tmp/wcp

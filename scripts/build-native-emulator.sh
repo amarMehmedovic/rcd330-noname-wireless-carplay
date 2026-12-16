@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the whole-radio emulator (dmaniaa's QEMU fork: qemu-system-arm -M rcd330 + qemu-system-rh850)
-# natively on an Apple Silicon Mac, with USB host passthrough (libusb). See docs/NATIVE-EMULATOR.md.
+# natively on an Apple Silicon Mac, with USB host passthrough (libusb). See docs/dev/NATIVE-EMULATOR.md.
 #
 # Sources and the prepared radio files come out of the Docker volume rcd330-build (scripts/build-emulator.sh
 # must have run there once). Everything lands in ~/rcd330-native-emu (outside this repository: it holds

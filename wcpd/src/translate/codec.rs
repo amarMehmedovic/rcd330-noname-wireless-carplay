@@ -1,4 +1,4 @@
-//! The audio codecs (docs/audio-format-research.md §9), as safe Rust over `wcpd/codec/wcp_codec.c`:
+//! The audio codecs (docs/research/audio-format-research.md §9), as safe Rust over `wcpd/codec/wcp_codec.c`:
 //! - `AacDecoder`: FFmpeg's fixed-point AAC decoder (`aac_fixed`, LGPL-2.1-or-later), raw AAC-LC access units;
 //! - `OpusDecoder` / `OpusEncoder`: libopus, fixed point (BSD-3-Clause).
 //!
