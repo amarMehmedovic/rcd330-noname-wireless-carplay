@@ -4,10 +4,9 @@ This folder is ignored by git (only this README is tracked). `scripts/build/buil
 update packages here, with their checksums in `SHA256SUMS`. They are built from your own radio update file,
 so **never commit or share them**.
 
-> **WCPFULL is only for radios whose System information shows Software 5614, Part number 6RD035187B and Bluetooth
-> C210. Check before flashing.** The package cannot check this itself: the radio's updater would take it on other
-> versions too and then rewrite the VIP, bootloader, kernel and Bluetooth with the 5614 ones (a downgrade on newer
-> radios), which could brick the radio. 6RD035187B is also the Desay's part number; this is for the Noname.
+> **WCPFULL is the complete VW 5614 update plus our files**, for the Noname 187B (Part number 6RD035187B; not the
+> Desay). Tested on a radio already on 5614. From older software it updates the radio to 5614 like VW's own file;
+> from **newer** software it is a downgrade (VIP chip included) that could brick the radio: **don't**.
 > Details: [docs/car/WCPFULL-STEPS.md](../docs/car/WCPFULL-STEPS.md).
 
 | File | Use |

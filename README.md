@@ -78,11 +78,10 @@ authentication chip in use, and the radio's video decoder with a wireless stream
 
 ## What you need
 
-- **The radio:** VW RCD 330 "Noname" 187B whose System information shows **Software 5614**, **Part number
-  6RD035187B** and **Bluetooth C210**. **Only these radios.** The install package is a whole 5614 update: on
-  another software version it would rewrite (downgrade, on newer radios) the radio's chips and could brick it, and
-  it cannot refuse such a radio by itself (see [The packages](#the-packages)). 6RD035187B is also the part number
-  of the Desay version, which this project is not for.
+- **The radio:** VW RCD 330 **"Noname" 187B** (Part number **6RD035187B**, 6.5", VW PQ). Not the Desay version,
+  which has the same part number. The install package is the **complete VW 5614 update** plus our files, so it
+  installs from other software versions too, exactly like VW's own 5614 file would (see [The packages](#the-packages)).
+  **Only a radio already on 5614 has been tested.** From a **newer** version it is a downgrade: don't.
 - **Your own radio update file** for that software (`std_plus_pss-6.5inch_5614_…tar`). Nothing from it is in
   this repository, and the packages are built from it on your machine.
 - **An RTL8821CU USB dongle** with Wi-Fi and Bluetooth, for example the ALFA AWUS036EACS or a similar
@@ -104,19 +103,18 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 | **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
 
 **WCPFULL: read this before flashing.**
-- **Only for radios already showing Software 5614, Part number 6RD035187B and Bluetooth C210** in System
-  information (or hold Setup 5–6 s → Software update/versions). Check before flashing.
-- **The package cannot enforce this.** The radio's updater only checks brand and platform (VW PQ) and that the
-  version is *different* from the radio's (older and newer both pass). It checks no part number, hardware version
-  or region, and it ignores whether the update's scripts fail.
-- **On any other software version it rewrites the chips** (VIP bootloader and program, bootloader, kernel,
-  Bluetooth) with the 5614 ones, a **downgrade** on newer radios, onto hardware they were never tried on. That
-  could brick the radio, possibly beyond what the UART console can fix.
-- **Desay radios:** 6RD035187B is also the Desay version's part number. Desays use `.bin` updates and should ignore
-  this file; this project is for the Noname only.
-- **On a 5614 radio** the chip parts are skipped because their versions are equal (seen in the emulator for kernel,
-  bootloader and Bluetooth; for the VIP inferred from the updater's code, since the real radio's VIP versions were
-  never read).
+- **It is the complete VW 5614 update** plus our files. The radio's updater takes it on any software version, just as
+  it would take VW's own 5614 file (it only checks brand and platform, VW PQ, and that the version differs). Afterwards
+  the radio runs 5614, the version our part is built and tested for.
+- **Radio already on 5614** (System information: Software `5614` or `5614-W…`): the chip parts (VIP, bootloader,
+  kernel, Bluetooth) have equal versions and are skipped. **The only case tried on a real radio.**
+- **Older software:** it updates the radio to 5614, chip parts included, as VW's own 5614 file would. Takes longer;
+  not tried here.
+- **Newer software:** it is a **downgrade** of everything, the VIP chip included. VW's own 5614 file would do the
+  same, but nobody here has tried it, and a failed VIP downgrade could brick the radio beyond the UART console.
+  **Don't**, unless you know 5614 runs on your hardware.
+- **Desay radios** share the part number 6RD035187B but use `.bin` updates and should ignore this file; this
+  project is for the Noname only.
 - Like any full reinstall it **wipes paired phones** and the phonebook, and it rewrites the boot logo partition.
 - **Keep the power on** (engine running or a charger) until the radio has restarted by itself.
 
@@ -169,7 +167,7 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 
 Read the [Disclaimer](#disclaimer) first.
 
-1. Check System information: **Software 5614, Part number 6RD035187B, Bluetooth C210**. Anything else: stop.
+1. Check System information: a **Noname** radio, Part number **6RD035187B**, Software **5614** (tested) or older. Newer: stop.
 2. Build the packages from your own 5614 update file (see [Building](#building)).
 3. Copy **only** `…WCPFULL.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. Engine
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →

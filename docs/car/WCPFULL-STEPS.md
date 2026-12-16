@@ -12,38 +12,29 @@ Package: `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar`. It is the **only ins
 (owner's decision, 15 Dec 2026). You build it on your machine from your own 5614 update file (`scripts/build/build-all.sh`
 puts it in the git-ignored `flash/` folder, with its line in `SHA256SUMS`). Do not share it.
 
-## Only for radios already on 5614: check this first
+## Which radios: check this first
 
-> **Flash WCPFULL only if your radio's System information shows all three:**
-> - **Software: 5614** (or `5614-W` and a number, or `5614-WCPF`, from an earlier WCPFULL)
-> - **Part number: 6RD035187B**
-> - **Bluetooth: C210**
->
-> To see them: System information, or hold **Setup** 5–6 s → Software update/versions.
-> **If any of the three is different, do not flash it.**
+> WCPFULL is the **complete VW 5614 update** plus our files. Check System information (or hold **Setup** 5–6 s →
+> Software update/versions):
+> - **Part number 6RD035187B**, a **Noname** radio (not the Desay, which has the same number);
+> - **Software 5614** (or `5614-W…` from an earlier WCPFULL): **tested on a real radio**;
+> - **older software:** works like VW's own 5614 update (the radio ends up on 5614); not tried here;
+> - **newer software:** it would be a **downgrade**. **Don't flash it.**
 
-Why this matters, in plain words:
+Why, in plain words:
 
-- **The package cannot check this itself.** The radio's updater looks at very little:
-  - the brand and platform only: any VW PQ radio whose updater looks for `std_plus_pss-6.5inch*.tar` takes it;
-  - no part number, hardware version or region check;
-  - the software version only has to be *different* from the radio's: older and newer are both accepted.
-  - It also ignores whether the update's scripts succeed or fail, so a script of ours cannot stop the update
-    either.
-- **On any other software version it rewrites the radio's chips with the 5614 versions.** That means the car-side
-  chip (VIP: its bootloader and its program), the bootloader, the kernel and the Bluetooth firmware. On a newer
-  radio that is a **downgrade** to parts never tried on that hardware. It **could brick the radio**, possibly beyond
-  what the UART console can fix (a broken VIP bootloader may not be fixable at all).
-- **6RD035187B is also the part number of the Desay version** of this radio. The Desay uses `.bin` update files
-  and should ignore this `.tar` (inferred, not tried). WCPFULL is for the **Noname** radio only; Desay owners want
+- **The radio's updater takes it on any software version.** It only checks brand and platform (VW PQ) and that the
+  version is *different* (older and newer both pass), the same as for VW's own file. It checks no part number,
+  hardware version or region, and ignores whether the update's scripts succeed.
+- **It updates the chip parts whose version differs**: the car-side chip (VIP: bootloader and program), the
+  bootloader, the kernel and the Bluetooth firmware. On a radio on 5614 they are equal and **skipped** (kernel,
+  bootloader, Bluetooth seen in the emulator; VIP from the updater's code). From older software they are updated
+  to 5614, as VW's own 5614 update would do.
+- **From newer software** every one of them goes back to 5614. VW's own 5614 file would do the same, but nobody here
+  has tried it; a failed VIP downgrade **could brick the radio**, possibly beyond what the UART console can fix.
+- **6RD035187B is also the part number of the Desay version.** The Desay uses `.bin` update files and should ignore
+  this `.tar` (inferred, not tried). Desay owners want
   [mofman's Desay mod](https://github.com/mofman/vw-rcd330-desay-b-version-air).
-
-On a radio that really is on 5614, the chip parts are **skipped**, because the updater compares version numbers and
-only flashes a part whose number differs:
-- kernel, bootloader and Bluetooth: equal versions, skipped (seen in the emulator);
-- VIP: skipped if your radio's VIP already has the 5614 file's versions. That follows from the updater's code, but
-  your radio's VIP versions have never been read. If they differ, the VIP is flashed to the 5614 file's version,
-  exactly as a plain reinstall of your stock file would do.
 
 ## What it is
 

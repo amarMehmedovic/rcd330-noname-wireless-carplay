@@ -9,8 +9,7 @@ and writes a log to the SD card. No package, no flashing. It needs the SSH acces
 
 ## When
 
-Only on a radio with WCPFULL installed, which itself is only for radios showing Software 5614, part number 6RD035187B,
-Bluetooth C210 (`docs/car/WCPFULL-STEPS.md`, check first).
+Only on a radio with WCPFULL installed (which radios: `docs/car/WCPFULL-STEPS.md`, check first).
 
 During a WCPFULL card test at the car (`docs/car/WCPFULL-STEPS.md`), with:
 - the dongle in the USB port (SSH only exists while the dongle's Wi-Fi runs);

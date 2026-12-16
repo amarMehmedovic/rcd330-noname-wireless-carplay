@@ -200,7 +200,7 @@ Pitfalls found so far:
 
 | Package | What it does |
 |---|---|
-| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-W<build>`. Only for radios already on 5614 ([WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md)) |
+| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-W<build>`. Tested on 5614; never from newer software ([WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md)) |
 | `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Goes on after WCPFULL, once a card test went well; reflashing WCPFULL turns it off ([WCPPHONES-STEPS.md](../car/WCPPHONES-STEPS.md)) |
 | *(no remover)* | Back to stock: flash your plain VW 5614 update (accepted since W007; WCPREMOVE was deleted then). VW's `launch.sh` and `stdplus.ini` come back; `/opt/wcp`, `/opt/wcpui`, `/pss2/wcp` stay, unused |
 | `…_WCPPHONESREMOVE.tar` | Removes only the Phones button |
@@ -215,7 +215,7 @@ Every package is named `std_plus_pss-6.5inch_5614_VW_PQ_ROW_<NAME>.tar` (the upd
 ### Safety rules (do not relax)
 
 **The full image is the install (owner's decision, 15 Dec 2026),** so that every radio ends up on the same base:
-stock 5614 plus our files. It is only for radios already on 5614 (see "Who WCPFULL is for" below). The full image
+stock 5614 plus our files. Tested on radios already on 5614; from older software it acts as VW's own 5614 update; never from newer (see "Who WCPFULL is for" below). The full image
 still follows these rules:
 - Every stock member of the update file is kept byte for byte, in the same order (`build_full.py --compare`).
   Only `opt/stdplus.ini` (`AP_VER` 7.4.0.3 → 7.4.0.4, same size) and `script/after_app_update.sh` change;
@@ -356,12 +356,12 @@ Behaviour only; the code positions are in the git-ignored `build/re/NOTES.md`.
   - On a radio already on 5614 (same kernel, bootloader, Bluetooth and VIP versions) every chip step is skipped.
     Seen in the emulator for kernel, bootloader and Bluetooth; for the VIP inferred from the code (the emulated VIP
     has other numbers and was planned for a flash).
-  - On any other VW PQ 6.5" radio it would be accepted and would rewrite VIP, bootloader, kernel and Bluetooth with
-    the 5614 versions: a downgrade on newer radios, on hardware never tried. That can brick the radio, possibly
-    beyond UART (a broken VIP bootloader).
-  - Hence the rule in every user document: **only radios whose System information shows Software 5614, Part number
-    6RD035187B, Bluetooth C210.** 6RD035187B is also the Desay version's part number; the Desay uses `.bin`
-    updates and should ignore our `.tar` (inferred).
+  - On any other VW PQ 6.5" radio it is accepted and acts like VW's own 5614 update: VIP, bootloader, kernel and
+    Bluetooth go to the 5614 versions. From older software that is VW's normal update path (not tried here); from
+    newer software a downgrade on hardware never tried, which can brick the radio, possibly beyond UART.
+  - Hence the rule in every user document: **Noname 6RD035187B; tested on 5614; older acts like VW's 5614 update;
+    newer: don't.** 6RD035187B is also the Desay version's part number; the Desay uses `.bin` updates and should
+    ignore our `.tar` (inferred).
 
 ## 7. Conventions
 
