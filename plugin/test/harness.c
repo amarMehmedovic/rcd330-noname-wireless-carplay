@@ -163,7 +163,20 @@ int main(int argc, char **argv)
     NOEV(flag(1, "wlan0", 1), flag(getpid(), "wlan0", 1), "pid 1");
     NOEV(flag(getpid(), "wlan1", 1), flag(getpid(), "wlan0", 1), "the interface is missing");
     NOEV(flag(getpid(), "../../x", 1), flag(getpid(), "wlan0", 1), "a bad interface name");
-    NOEV(sh("mkdir -p @/sys/class/net/usb0"), sh("rmdir @/sys/class/net/usb0"), "usb0 exists");
+    NOEV(sh("mkdir -p @/sys/class/net/usb0"), sh("rmdir @/sys/class/net/usb0"), "usb0 exists, operstate unreadable");
+    NOEV(sh("mkdir -p @/sys/class/net/usb0 && echo up > @/sys/class/net/usb0/operstate"), sh("rm -rf @/sys/class/net/usb0"), "usb0 is up (cable session)");
+    NOEV(sh("mkdir -p @/sys/class/net/usb0 && echo dormant > @/sys/class/net/usb0/operstate"), sh("rm -rf @/sys/class/net/usb0"), "usb0 is dormant");
+    /* usb0 without a link (the car from boot: unknown; after a cable session: down/lowerlayerdown): wireless allowed */
+    {
+        const char *st[] = { "unknown", "down", "lowerlayerdown", "notpresent" };
+        for (int i = 0; i < 4; i++) {
+            char c[160];
+            snprintf(c, sizeof c, "mkdir -p @/sys/class/net/usb0 && echo %s > @/sys/class/net/usb0/operstate", st[i]);
+            sh(c); n0 = ev_n; actnet((w)h, 0, 1, 0);
+            CHECK(ev_n == n0 + 1, "no event although usb0 has no link (operstate %s)", st[i]);
+            sh("rm -rf @/sys/class/net/usb0");
+        }
+    }
     NOEV(sh("mkdir -p @/sys/bus/usb/devices/2-1 && echo 05ac > @/sys/bus/usb/devices/2-1/idVendor"),
          sh("rm -rf @/sys/bus/usb/devices/2-1"), "an Apple USB device is present");
     NOEV(sh("mv @/sys/bus/usb @/sys/bus/usb.x"), sh("mv @/sys/bus/usb.x @/sys/bus/usb"), "USB is unreadable");

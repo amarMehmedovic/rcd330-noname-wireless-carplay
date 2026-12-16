@@ -24,7 +24,8 @@ connects to it by itself, note it.
 
 1. Before: write a Wi-Fi password of your own (8 to 63 letters and digits) as the first line of `wcp-test`, so you know
    it at the car (otherwise the radio makes a random one and writes it only to the card).
-   Start the card test (ignition on, card in; the radio restarts once). About a minute after the restart, join the
+   Start the card test (ignition on, card in, wait a full minute, then restart the radio by holding the two knobs;
+   since W006 it no longer restarts itself). About a minute after that restart, join the
    laptop to the Wi-Fi **RCD330-TEST** with that password.
 2. On the laptop, in the project folder:
 

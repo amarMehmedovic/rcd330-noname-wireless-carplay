@@ -186,10 +186,17 @@ impl Guard {
         None
     }
 
-    /// Wired CarPlay's network interface (`usb0`, the device plug-in's fallback name) exists.
+    /// Wired CarPlay's network interface (`usb0`, the device plug-in's fallback name) is in use: it exists and its
+    /// operstate is not one without a link (unknown, down, lowerlayerdown, notpresent). The car (16 Dec 2026) has
+    /// usb0 from boot with operstate "unknown" and no cable, and "up" during a cable session. Unreadable or any
+    /// other state counts as in use (the same rule as plugin/wcpdev.c `usb0_in_use`).
     fn usb_net(&self) -> Option<String> {
         let d = self.p("/sys/class/net/usb0");
-        d.exists().then(|| format!("usb0 present (operstate {})", read_trim(&d.join("operstate"))))
+        if !d.exists() {
+            return None;
+        }
+        let st = read_trim(&d.join("operstate"));
+        (!matches!(st.as_str(), "unknown" | "down" | "lowerlayerdown" | "notpresent")).then(|| format!("usb0 in use (operstate {st})"))
     }
 
     /// An ESTABLISHED connection to the AirPlay port whose other end is not one of `ours` (our own local
@@ -279,6 +286,22 @@ mod tests {
         fs::create_dir_all(d.join("sys/class/net/usb0")).unwrap();
         fs::write(d.join("sys/class/net/usb0/operstate"), "up\n").unwrap();
         assert!(matches!(guard(&d).check(&[]), Some(Block::Wired(s)) if s.contains("usb0")));
+        fs::write(d.join("sys/class/net/usb0/operstate"), "dormant\n").unwrap();
+        assert!(matches!(guard(&d).check(&[]), Some(Block::Wired(s)) if s.contains("usb0")));
+        fs::remove_file(d.join("sys/class/net/usb0/operstate")).unwrap();
+        assert!(matches!(guard(&d).check(&[]), Some(Block::Wired(s)) if s.contains("usb0")), "unreadable operstate counts as wired");
+    }
+
+    #[test]
+    fn usb0_without_a_link_is_not_wired() {
+        // the car (16 Dec 2026): usb0 from boot, operstate "unknown", no cable; after a cable session down/lowerlayerdown
+        let d = scratch("usb0idle");
+        fs::create_dir_all(d.join("sys/class/net/usb0")).unwrap();
+        for st in ["unknown", "down", "lowerlayerdown", "notpresent"] {
+            fs::write(d.join("sys/class/net/usb0/operstate"), format!("{st}\n")).unwrap();
+            assert_eq!(guard(&d).wired(), None, "operstate {st}");
+        }
+        let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&d);
     }
 

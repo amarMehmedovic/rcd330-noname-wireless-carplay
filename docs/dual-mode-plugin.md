@@ -34,6 +34,11 @@ Marks:
   timing). If it is late, the stock plug-in is used for that boot, which is safe.
 - **Biggest risk.** If the wrapper ever cannot load the stock plug-in, CarPlay (wired too) does not start until the
   next reboot. `wcpbind` checks every condition before it binds, and binds nothing if one fails (§7).
+- **Seen on the car (16 Dec 2026, W004 card test, no cable, no dongle) [car]: `usb0` exists from boot**, operstate
+  `unknown` at the first decision (10.68 s, nothing on USB), and `up` during a cable CarPlay session (57.66 s).
+  Since W005 the wrapper and the translator count `usb0` as wired only when it is in use: present with an operstate
+  other than `unknown`, `down`, `lowerlayerdown` or `notpresent` (unreadable counts as in use). W004 and earlier
+  treated any `usb0` as wired, so wireless could never have fired on this radio. The earlier note follows.
 - **Likely blocker for wireless (safe side) [V]+[I]: `usb0` probably exists from boot on the car.**
   - `launch.sh` loads `g_iap_ncm_eap.ko` at every boot. The module carries the `usb%d` interface name.
   - On the radio's real USB device controller it will probably register `usb0` at load, with no phone. In the
@@ -106,7 +111,8 @@ The full ABI is in `docs/phase3-device-plugin.md` §2–§8. New here:
    - `/tmp/wcp/wireless-session` exists and was written in the last 60 s (by `/proc/uptime`);
    - its `pid=` is alive;
    - its `if=` interface exists in `/sys/class/net`;
-   - **`/sys/class/net/usb0` does not exist**;
+   - **`usb0` is not in use** (since W005: absent, or operstate `unknown`/`down`/`lowerlayerdown`/`notpresent`;
+     before: did not exist);
    - **no USB device has vendor 05ac**;
    - `/sys/bus/usb/devices` is readable.
 

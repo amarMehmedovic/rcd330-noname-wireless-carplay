@@ -10,7 +10,7 @@
 //! - `/auth-setup` (MFi-SAP, what replaces FairPlay in CarPlay) relayed to the radio's own `/auth-setup`,
 //!   so the Apple chip stays with the radio's `mfid` (or answered with mfi.rs if `WCP_AUTH=chip`).
 //!
-//! Wired CarPlay always wins (radio.rs `Guard`): no connection to carplayd while a cable iPhone, `usb0` or
+//! Wired CarPlay always wins (radio.rs `Guard`): no connection to carplayd while a cable iPhone, `usb0` in use (link up) or
 //! another client is there, or while the Wi-Fi dongle is missing; a running wireless session is torn down
 //! within about 0.5 s when that changes.
 pub mod audio;

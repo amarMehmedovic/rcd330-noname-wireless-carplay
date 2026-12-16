@@ -3,7 +3,8 @@
 # radio starts its CarPlay programs. Since 16 Dec 2026 ("watch" build) only run.sh starts this, synchronously, as
 # "boot.sh bind", right after it has consumed the one-boot marker (/opt/wcp/state/bind-next-boot, on the radio's root
 # file system; it used to be /pss2/wcp/bind-next-boot, which something on the radio deleted). run.sh writes the marker
-# when it finds an SD card with wcp-test (docs/WCPFULL-STEPS.md), then restarts the radio; in the next boot run.sh
+# when it finds an SD card with wcp-test (docs/WCPFULL-STEPS.md); the owner then restarts the radio (two knobs; since
+# W006 nothing of ours restarts it); in the next boot run.sh
 # deletes the marker first and only then calls this. So this script never looks at the marker itself.
 # The first launch.sh line (L1) still names the old /pss2 marker (kept byte for byte, so WCPREMOVE stays the same):
 # nothing writes that file any more, so L1 is false. Should an old one be left over, L1 starts this script without
@@ -104,7 +105,7 @@ fi
 # Is the radio's carplayd running already, and has it loaded its device plug-in? (built-ins only; the bind only
 # takes for a carplayd that loads the plug-in after it: the answer for the car is in the trace)
 CPD=none; for f in ${R}/proc/[0-9]*/cmdline; do
-    IFS= read -r c 2>/dev/null < "$f" || c=
+    c=; { IFS= read -r c < "$f"; } 2>/dev/null   # (read's status is 1 at a NUL-separated cmdline's end: never clear c on it)
     case "$c" in *carplayd*) p=${f%/cmdline}; p=${p##*/}; m=no
         while IFS= read -r x; do case "$x" in *libCarPlayPlatformDevice*) m=yes; break ;; esac; done < ${R}/proc/$p/maps 2>/dev/null
         CPD="pid $p, device plug-in loaded: $m"; break ;; esac

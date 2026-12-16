@@ -26,7 +26,7 @@
 //!
 //! End: 201:8 `[3,0]`, then the iOS-typed remove 200:1 `[1,1,0,0x18,0]` (clears the HMI's authenticated and
 //! "connecting page shown" flags; harmless for `media` in run R1). **Not sent while a cable device is present**
-//! (an Apple USB device or `usb0` in sysfs, or connect_mgr's own 200:1 add with type 1 or 2): connect_mgr has just
+//! (an Apple USB device or `usb0` in use in sysfs, or connect_mgr's own 200:1 add with type 1 or 2): connect_mgr has just
 //! told the HMI and `media` about the real device, so step 3 could clear the real phone's authenticated flag, the
 //! typed remove would reach `media` for the real phone, and any 200:1 overwrites the HMI's stored USB mode.
 //! connect_mgr's own remove for that device clears the flags later. Every send re-checks this first.
@@ -761,7 +761,7 @@ impl VmfControl {
         crate::phones::Registry::load_from(&path).get(addr).map(|p| p.name.clone()).filter(|n| !n.is_empty()).map(|n| (n, "phones list"))
     }
 
-    /// A cable device right now: sysfs (Apple USB device, usb0) or connect_mgr's own add.
+    /// A cable device right now: sysfs (Apple USB device, usb0 in use) or connect_mgr's own add.
     fn cable(&self) -> Option<String> {
         self.guard.wired().or_else(|| self.bus.cable())
     }
@@ -993,7 +993,7 @@ impl RadioControl for VmfControl {
             }
         }
         if let Some(w) = self.cable() {
-            // the plug-in would refuse too: it never reports Wi-Fi while usb0 or an Apple (05ac) USB device exists
+            // the plug-in would refuse too: it never reports Wi-Fi while usb0 is in use (link up) or an Apple (05ac) USB device exists
             say(&format!("vmf: not starting: {w}; no flag, nothing sent on VMF"));
             return Err(format!("vmf: {w}; sending nothing"));
         }

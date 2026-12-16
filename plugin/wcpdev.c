@@ -18,7 +18,9 @@
  * all of these hold at that moment (wireless_ok below):
  *   - WCP_TMP/wireless-session exists, was written in the last FLAG_MAX_AGE seconds (by /proc/uptime),
  *     and names a live process (the translator) and a network interface that exists (the Wi-Fi dongle);
- *   - no usb0 interface exists (wired CarPlay's network);
+ *   - usb0 (wired CarPlay's network) is not in use: absent, or its operstate is unknown, down, lowerlayerdown
+ *     or notpresent (the car, 16 Dec 2026: usb0 exists from boot with operstate "unknown" and no cable, and is
+ *     "up" during a cable session; unreadable or any other state counts as in use);
  *   - no Apple USB device (vendor 05ac) is present (and USB is readable).
  * Any doubt or error: no event, i.e. exactly the stock behaviour. A second 0x1004 (if the stock code also
  * sent one) is dropped by libCarPlayDevice's state machine (SM3 state 1 has no entry for it).
@@ -368,6 +370,21 @@ static int ifname_ok(const char *s)
     return n > 0 && n < 16 && strcmp(s, ".") && strcmp(s, "..");
 }
 
+/* usb0 is wired CarPlay's network. It counts as in use unless it is absent or its operstate says no link:
+ * unknown (the car: from boot, no cable), down, lowerlayerdown, notpresent. A cable session shows "up" (car,
+ * 16 Dec 2026). Unreadable, or any other state: in use (the safe side). */
+static int usb0_in_use(void)
+{
+    char st[24] = "";
+    if (access(WCP_SYS "/class/net/usb0", F_OK) != 0)
+        return 0;
+    if (read_small(WCP_SYS "/class/net/usb0/operstate", st, sizeof st) <= 0)
+        return 1;
+    st[strcspn(st, "\n")] = 0;
+    return !(strcmp(st, "unknown") == 0 || strcmp(st, "down") == 0 || strcmp(st, "lowerlayerdown") == 0 ||
+             strcmp(st, "notpresent") == 0);
+}
+
 /* Flag file, written by the translator side (plugin/wcp-radio-hook.sh), one key=value per line:
  *   pid=<translator pid>   if=<Wi-Fi interface>   up=<seconds from /proc/uptime when written>
  * Returns 0 if a wireless session is wanted, else the reason why not (logged). */
@@ -407,8 +424,8 @@ static const char *wireless_ok(char *detail, int dsize)
     snprintf(p, sizeof p, WCP_SYS "/class/net/%s", ifn);
     if (access(p, F_OK) != 0)
         return "Wi-Fi interface missing (dongle out?)";
-    if (access(WCP_SYS "/class/net/usb0", F_OK) == 0)
-        return "usb0 exists (wired CarPlay network)";
+    if (usb0_in_use())
+        return "usb0 in use (wired CarPlay network; operstate not unknown/down)";
     if (apple_usb_present())
         return "Apple USB device present (or USB unreadable)";
     return 0;

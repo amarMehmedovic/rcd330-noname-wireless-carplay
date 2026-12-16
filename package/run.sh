@@ -4,21 +4,28 @@
 #
 # "Watch" build (16 Dec 2026). The car showed that the radio rarely starts from cold (Linux stays up in standby), so
 # looking for the card only in the first 5 minutes after a start missed it. Now launch.sh's second line (L2) starts
-# this script once per start, and it stays: a WATCHER that every 10 s reads /proc/mounts and looks for wcp-test or
-# wcp-test.armed on the SD card mounts (/dev/mmcblk*), with shell built-ins only (plus the radio's sleep). It never
-# writes to the card while it only watches, and it simply sleeps through standby. When it finds a trigger it runs this
-# same script as "run.sh card <mount> <options>" (the card handler below) and waits for it; then it watches on, so a
-# fresh wcp-test works again later without a cold start. After arming (the handler restarts the radio) it stops.
+# this script once per start, and it stays: a WATCHER that every 10 s reads /proc/mounts, with shell built-ins only
+# (plus the radio's sleep), and looks for wcp-test or wcp-test.armed on an SD card (/dev/mmcblk*) only when a card
+# appears or its mount line changes (W005; see the loop). It never writes to the card while it only watches, and it
+# simply sleeps through standby. When it finds a trigger it runs this same script as "run.sh card <mount> <options>"
+# (the card handler below) and waits for it; then it watches on, so a card put in again later with a fresh wcp-test
+# works without a cold start. After arming it stays idle until the radio restarts (it no longer looks at cards).
 #
 # Two boots, because the dual-mode CarPlay plug-in must be in place before the radio starts its CarPlay programs:
 #   boot 1, card has wcp-test (any time while the radio runs): rename it to wcp-test.armed, write the one-boot marker
-#           /opt/wcp/state/bind-next-boot (this boot's id), restart the radio (not before 90 s after the start).
-#   boot 2: this script, started by launch.sh, deletes the marker FIRST and then runs "boot.sh bind" (RAM disk,
+#           /opt/wcp/state/bind-next-boot (this boot's id). NO restart of our own (W006): the owner restarts the radio
+#           by holding its two knobs. Car logs of W004/W005 showed the radio's sound broken after our plain `reboot`
+#           (cut-outs and crackle, then no sound at all, FM too); the radio's own updater restarts only after a VIP
+#           handshake, and the knob restart goes through the VIP.
+#   boot 2 (the next start, however it happens: knob restart, or a power-off days later): this script, started by
+#           launch.sh, deletes the marker FIRST and then runs "boot.sh bind" (RAM disk,
 #           plug-in), synchronously, before it starts watching; when the card shows wcp-test.armed (or a fresh
 #           wcp-test) in this boot, the handler renames it to wcp-test.used and runs the test: dongle, Bluetooth,
-#           Wi-Fi access point, then the translator (wireless CarPlay) for 20 minutes, logs on the card.
-#   wcp-test.armed in a boot that did not bind (no marker consumed): renamed to wcp-test.failed, nothing runs, no
-#   restart. Only a fresh wcp-test ever restarts the radio, and it is renamed first: no restart loop.
+#           Wi-Fi access point, then the translator (wireless CarPlay) for 5 minutes (wcp-minutes.txt), logs on the card.
+#   A test boot whose card shows no trigger within 120 s: one history line ("armed boot but no card"), nothing else
+#   (the plug-in stays bound in stock mode for this boot; the marker was deleted at the start).
+#   wcp-test.armed in a boot that did not bind (no marker consumed): renamed to wcp-test.failed, nothing runs.
+#   Nothing of ours ever restarts the radio.
 #
 # State on the radio (/opt/wcp/state, on the root file system, removed by a reflash and by WCPREMOVE): the marker,
 # last-boot (the id of the boot whose watcher started last) and history.txt (one short line per event of every boot
@@ -26,7 +33,7 @@
 # wcp-install.txt). The radio runs with its root file system READ-ONLY (rcS remounts it so before launch.sh), so every
 # write there is one short window: remount read-write, write, sync, remount read-only (only if it was read-only), the
 # state read back from /proc/mounts. One window per event (a start, a card change, arming, the bind, a test's start
-# and end), never in the watching loop. Cannot be made writable: the marker is not written (no restart) or not
+# and end), never in the watching loop. Cannot be made writable: the marker is not written (not armed) or not
 # deleted (no plug-in), and the history line stays in RAM only (it still goes into wcp-status.txt on the card).
 #
 # Not at shutdown: the radio's inittab runs "rcS stop" at shutdown, which mounts a NEW /tmp and runs launch.sh (so
@@ -34,7 +41,7 @@
 #   - started 120 s or more after power-on, or uptime or boot id unreadable (launch.sh runs at about 10 s);
 #   - /opt/wcp/state/last-boot already holds this boot's id (this boot's watcher has started: on the root file
 #     system, which the new /tmp does not hide);
-#   - the marker holds this boot's id (armed in this boot: the restart is under way);
+#   - the marker holds this boot's id (armed in this boot: waiting for the owner's restart);
 #   - another run.sh process is alive (the first watcher, or its handler; read from /proc/*/cmdline, no fork);
 #   - the lock folder /tmp/wcp-watch cannot be made (the radio's /tmp, a few bytes, kept until power-off).
 # And the running watcher stops, writing nothing, when its lock folder is gone: the shutdown's new /tmp hides it.
@@ -43,11 +50,10 @@
 # Options on the card: wcp-listen (the WCPTEST7 listen test instead of the translator), wcp-nokey, wcp-airplay.txt,
 # wcp-ssh-key.pub (SSH for debugging, keys only), wcp-ssh-off, wcp-standby.txt (standby grace time in seconds).
 # Standby (car switched off): the CarPlay session ends; Wi-Fi, SSH and Bluetooth stay on for the grace time (120 s),
-# then go off until the radio wakes (if the 20 minutes are not over). See the "standby" part below.
+# then go off until the radio wakes (if the test's time is not over). See the "standby" part below.
 # Card writes in a test (16 Dec 2026, audio cuts heard in a boot with a failing card in): the logs stay in our RAM
-# disk and are copied to the card every 2 minutes and at the end, one sync per copy; only the arming lines (before the
-# restart) and the first note of a found trigger (wcp-status.txt) are synced one by one.
-# R, STEP, ROUNDS, TICK, WSTEP, WPOLLS, MINUP, RBWAIT, WCP_STANDBY_GRACE and NOREBOOT are only used to test this script off the
+# disk and are copied to the card every 2 minutes and at the end, one sync per copy; only the arming lines and the first note of a found trigger (wcp-status.txt) are synced one by one.
+# R, STEP, ROUNDS, TICK, WSTEP, WPOLLS, WNOCARD, WCP_STANDBY_GRACE are only used to test this script off the
 # radio.
 # On flash (/opt/wcp) are only this script, boot.sh, busybox, the plug-in and programs.tar.xz; everything else is
 # unpacked from that archive into our own RAM disk (/tmp/wcp/bin) at the start of the test boot and runs from there.
@@ -127,6 +133,13 @@ hist() {
 L1='[ -f /pss2/wcp/bind-next-boot ] && [ -f /opt/wcp/boot.sh ] && /bin/sh /opt/wcp/boot.sh </dev/null >/dev/null 2>&1 &'
 L2='[ -f /opt/wcp/run.sh ] && /bin/sh /opt/wcp/run.sh </dev/null >/dev/null 2>&1 &'
 # the version mark System information shows (CUSTM_PQ of /pss1/stdplus.ini, e.g. 5614-W004: WCPFULL's build number)
+# /pss2/wcp (pairing keys, SSH keys; something deleted it on the car): present or not, files up to 2 levels, top names
+pss2w() {
+    [ -d ${R}/pss2/wcp ] || { echo "missing"; return; }
+    _n=0; _t=; for _f in ${R}/pss2/wcp/* ${R}/pss2/wcp/*/*; do [ -f "$_f" ] && _n=$((_n+1)); done
+    for _f in ${R}/pss2/wcp/*; do [ -e "$_f" ] && _t="$_t ${_f##*/}"; done
+    echo "present, $_n files (${_t# })"
+}
 mark() { _v=; [ -r ${R}/pss1/stdplus.ini ] && while IFS= read -r _x; do case "$_x" in CUSTM_PQ=*) _v=${_x#CUSTM_PQ=} ;; esac; done < ${R}/pss1/stdplus.ini; _v=${_v%"$(printf '\r')"}; echo "${_v:-?}"; }
 lines() { echo "L1 x$($B grep -cxF "$L1" ${R}/opt/launch.sh 2>/dev/null) L2 x$($B grep -cxF "$L2" ${R}/opt/launch.sh 2>/dev/null)"; }
 
@@ -160,7 +173,7 @@ if [ "$1" != card ]; then
         # boot.sh: our RAM disk, marker-consumed (tells the handler this is the test boot), wcpbind (10 s watchdog)
         [ -z "$BIND" ] || sh $M/boot.sh bind < /dev/null > /dev/null 2>&1
     fi
-    HUP=$U0; hline "start: $(mark); watcher pid $$; marker $([ "$MK" = - ] && echo none || echo "from boot $(bid "$MK")"); launch.sh $(lines); free RAM $(memfree) KiB; root $R0"; HUP=
+    HUP=$U0; hline "start: $(mark); watcher pid $$; marker $([ "$MK" = - ] && echo none || echo "from boot $(bid "$MK")"); launch.sh $(lines); free RAM $(memfree) KiB; root $R0; /pss2/wcp $(pss2w)"; HUP=
     if [ -n "$MOPEN" ] || wopen; then
         hwrite
         echo "$ID" > $LB 2>/dev/null
@@ -174,45 +187,68 @@ if [ "$1" != card ]; then
         hline "warning: $WERR; nothing written$([ "$MK" = - ] || echo "; the marker stays, no plug-in this boot")"
     fi
     WU=$U
-    NP=0; SEEN=; HANDLED=; CHG=0
+    # The cards (16 Dec 2026, W005; cable CarPlay audio cuts every ~10 s with a card in are under investigation): a
+    # card's files are looked at only at the watcher's start, when the SD card lines of /proc/mounts change (device,
+    # mount point, options: a card put in, taken out, remounted), and once more 2 steps (about 20 s) after such a
+    # change if no trigger was found then (the radio may mount the card before its files can be read). In between
+    # only /proc/mounts (RAM) is read, with built-ins: nothing on the card is touched while idle. So a fresh wcp-test
+    # on a card that stays in is not seen: take the card out, wait 20 s, put it back in.
+    NP=0; SEEN=-; HANDLED=; CHG=0; RL=; LASTO=" none"; ARMED=; RAN=; NOCARD=
+    mcards() { _s=; while read _dv _mp _t _o _r; do case "$_dv" in /dev/mmcblk*) _s="$_s|$_dv $_mp $_o" ;; esac; done < ${R}/proc/mounts; }
     while :; do
         [ -d $LK ] || exit 0
         [ -n "$WPOLLS" ] && [ $NP -ge $WPOLLS ] && exit 0
-        MN=; CARD=; CARDOPTS=
-        while read dev mp type opts rest; do
-            case "$dev" in /dev/mmcblk*) ;; *) continue ;; esac
-            MN="$MN $mp"
-            tg=; [ -f "${R}$mp/wcp-test.armed" ] && tg=1; [ -f "${R}$mp/wcp-test" ] && tg=1
-            if [ -z "$tg" ]; then [ "$mp" = "$HANDLED" ] && HANDLED=; continue; fi
-            [ "$mp" = "$HANDLED" ] && continue
-            [ -n "$CARD" ] || { CARD=$mp; CARDOPTS=$opts; }
-        done < ${R}/proc/mounts
-        if [ "$MN" != "$SEEN" ]; then
-            SEEN=$MN
-            if [ $CHG -lt 20 ]; then
-                CHG=$((CHG+1))
-                _o=; for _m in $MN; do
-                    _n=; for _x in wcp-test wcp-test.armed wcp-test.used wcp-test.failed; do [ -e "${R}$_m/$_x" ] && _n="$_n,$_x"; done
-                    _o="$_o $_m[${_n#,}]"
-                done
-                hist "cards:${_o:- none}"
-            fi
+        # a test boot (bound here) whose card showed no trigger in the first 120 s: one line, nothing else (the test
+        # still starts if a card with a trigger turns up later in this boot)
+        if [ -n "$BIND" ] && [ -z "$RAN" ] && [ -z "$NOCARD" ]; then
+            _u=; read _u _r < ${R}/proc/uptime; _u=${_u%%.*}; _w=${U0%%.*}
+            case "$_u$_w" in *[!0-9]*) ;; *) [ $((_u - _w)) -ge ${WNOCARD:-120} ] && { NOCARD=1; hist "armed boot but no card: no wcp-test.armed (or wcp-test) seen in the first ${WNOCARD:-120} s; the plug-in stays bound in stock mode this boot, the marker is gone" ; } ;; esac
         fi
-        if [ -n "$CARD" ]; then
-            WHB=$HB WU=$WU WMK=$MK sh $M/run.sh card "$CARD" "$CARDOPTS" < /dev/null > /dev/null 2>&1
-            rc=$?
-            HANDLED=$CARD
-            [ $rc = 10 ] && exit 0
+        LOOK=
+        # armed in this boot: idle until the restart (no card looked at, nothing written)
+        if [ -n "$ARMED" ]; then :
+        elif mcards; [ "$_s" != "$SEEN" ]; then SEEN=$_s; LOOK=change; RL=
+        elif [ -n "$RL" ] && [ $NP -ge $RL ]; then LOOK=again; RL=
+        fi
+        if [ -n "$LOOK" ]; then
+            CARD=; CARDOPTS=; O=; HSEEN=
+            while read dev mp type opts rest; do
+                case "$dev" in /dev/mmcblk*) ;; *) continue ;; esac
+                _n=; for _x in wcp-test wcp-test.armed wcp-test.used wcp-test.failed; do [ -e "${R}$mp/$_x" ] && _n="$_n,$_x"; done
+                O="$O $mp[${_n#,}]"
+                [ "$mp" = "$HANDLED" ] && HSEEN=1
+                case ",$_n," in
+                    *,wcp-test,*|*,wcp-test.armed,*) ;;
+                    *) [ "$mp" = "$HANDLED" ] && HANDLED=; continue ;;
+                esac
+                [ "$mp" = "$HANDLED" ] && continue
+                [ -n "$CARD" ] || { CARD=$mp; CARDOPTS=$opts; }
+            done < ${R}/proc/mounts
+            [ -n "$HSEEN" ] || HANDLED=
+            O=${O:- none}
+            # one history line per look whose answer differs from the last one (at most 20 per boot)
+            if [ "$O" != "$LASTO" ] && [ $CHG -lt 20 ]; then CHG=$((CHG+1)); hist "cards:$O"; fi
+            LASTO=$O
+            if [ -n "$CARD" ]; then
+                WHB=$HB WU=$WU WMK=$MK sh $M/run.sh card "$CARD" "$CARDOPTS" < /dev/null > /dev/null 2>&1
+                rc=$?
+                HANDLED=$CARD; RAN=1
+                [ $rc = 10 ] && ARMED=1
+                # the handler may have remounted the card: that is not a change to look at
+                mcards; SEEN=$_s
+            elif [ $LOOK = change ] && [ -n "$SEEN" ]; then
+                RL=$((NP+${WRELOOK:-2}))
+            fi
         fi
         NP=$((NP+1)); [ -n "$WPOLLS" ] && [ $NP -ge $WPOLLS ] && exit 0
         sleep ${WSTEP:-10}
     done
 fi
 # ================= the card handler: "run.sh card <mount point> <mount options>" (from the watcher) =================
-# Exit status 10: armed in this boot (restart asked for); the watcher stops then.
+# Exit status 10: armed in this boot (the owner restarts the radio); the watcher then idles.
 CARD=$2
 CARDOPTS=$3
-# The marker holds this boot's id: armed already, the restart is under way. Touch nothing.
+# The marker holds this boot's id: armed already, waiting for the owner's restart. Touch nothing.
 [ -n "$ID" ] && [ "$(cat $K 2>/dev/null)" = "$ID" ] && exit 10
 U=${WU:-?}          # the watcher's start (uptime) and the marker it found then, for the diag lines
 MK0=${WMK:--}
@@ -325,7 +361,7 @@ fi
 TESTBOOT=; [ -f $T/marker-consumed ] && TESTBOOT=1
 
 if [ -f "$C/wcp-test" ] && [ -z "$TESTBOOT" ]; then
-    # ---- boot 1: arm the test boot, then restart. Disarm the trigger first.
+    # ---- boot 1: arm the test boot (the owner restarts the radio; we never do). Disarm the trigger first.
     mv "$C/wcp-test" "$C/wcp-test.armed" || exit 1
     sync
     [ -f "$C/wcp-test" ] && exit 1
@@ -338,31 +374,25 @@ if [ -f "$C/wcp-test" ] && [ -z "$TESTBOOT" ]; then
     if [ -n "$ID" ] && wopen; then
         mkdir -p $S 2>/dev/null; echo "$ID" > $K 2>/dev/null; sync
         if [ "$(cat $K 2>/dev/null)" = "$ID" ]; then MW=1; else rm -f $K; fi
-        hline "armed: $TGN -> wcp-test.armed on $CARD; marker $([ -n "$MW" ] && echo "written: restarting" || echo "NOT written: no restart")"; hwrite
+        hline "armed: $TGN -> wcp-test.armed on $CARD; marker $([ -n "$MW" ] && echo "written: restart the radio now by holding the two knobs; the next start is the test start" || echo "NOT written: not armed")"; hwrite
         wclose || say "warning: $WERR"
     else
-        hline "armed: $TGN -> wcp-test.armed on $CARD; marker NOT written (${WERR:-no boot id}): no restart"
+        hline "armed: $TGN -> wcp-test.armed on $CARD; marker NOT written (${WERR:-no boot id}): not armed"
     fi
     if [ -n "$MW" ]; then
         # (no boot.sh trace is normal here: boot.sh runs only in the boot after a marker was written)
         diag "boot 1, marker written, before the restart" "$(diagmore 2>&1; echo "boot.sh processes now: $($B grep -l 'wcp/boot[.]sh' ${R}/proc/[0-9]*/cmdline 2>/dev/null | $B tr '\n' ' ')")"
-        say "one-boot marker written ($K); restarting the radio now (not before 90 s after its start). The test runs in the next boot."
-        status "$ID8 up=$(upt): armed (wcp-test -> wcp-test.armed, marker written); restarting the radio now"
-        [ -n "$NOREBOOT" ] && exit 10
-        # Not before 90 s after the start: a Phones add-on (WCPPHONES) calls its own start good after about 30 s of hmi;
-        # a restart before that would count as a failed start of it.
-        n=0; while [ $n -lt 90 ]; do _u=$(upt); [ "${_u%%.*}" -ge ${MINUP:-90} ] 2>/dev/null && break; sleep 1; n=$((n+1)); done
-        sync; sleep ${RBWAIT:-2}
-        reboot 2>/dev/null || /sbin/reboot
-        sleep ${RBWAIT:-30}
-        say "the radio did not restart: please switch it off and on (the test then runs once)"
+        say "one-boot marker written ($K). armed: restart the radio now by holding the two knobs; the next start is the test start (the radio does not restart itself: our own restart upset its sound in W004/W005)"
+        status "$ID8 up=$(upt): armed (wcp-test -> wcp-test.armed, marker written): restart the radio now by holding the two knobs; the next start is the test start"
+        sync
+        cardback
         exit 10
     fi
     # no marker: never left armed (it would only turn into wcp-test.failed later); nothing more happens
     mv "$C/wcp-test.armed" "$C/wcp-test.failed"
-    say "could not write the one-boot marker $K (boot id: '$ID'; ${WERR:-}): nothing more happens (no restart); the trigger is now wcp-test.failed"
+    say "could not write the one-boot marker $K (boot id: '$ID'; ${WERR:-}): nothing more happens (not armed); the trigger is now wcp-test.failed"
     diag "boot 1, marker NOT written" "$(diagmore 2>&1)"
-    status "$ID8 up=$(upt): NOT armed: the one-boot marker could not be written (${WERR:-no boot id}); trigger -> wcp-test.failed, no restart"
+    status "$ID8 up=$(upt): NOT armed: the one-boot marker could not be written (${WERR:-no boot id}); trigger -> wcp-test.failed, do not restart for the test"
     endnote "marker not written"
     sync
     exit 0
@@ -408,7 +438,7 @@ WHY=
 [ $MODE = translator ] && [ $BOUND = no ] && { MODE=listen; WHY="the plug-in is not in place (see wcp-boot.txt), so the listen test runs instead"; }
 usb() {
     for d in ${R}/sys/bus/usb/devices/*; do
-        [ -f "$d/idVendor" ] && say "usb $(cat $d/idVendor):$(cat $d/idProduct)"
+        [ -f "$d/idVendor" ] && say "usb $(cat $d/idVendor):$(cat $d/idProduct)$([ -f "$d/speed" ] && echo " $(cat $d/speed) Mb/s")"
     done
 }
 # Copies the RAM logs to the card (also while the test runs, in case the radio is switched off).
@@ -425,14 +455,50 @@ usb() {
 #   wcp-power.txt      the standby watcher: every power mode message        (from /tmp/wcp/power.log)
 #   wcp-ssh.txt        only with SSH: Dropbear's log                        (from /tmp/wcp/ssh.log)
 #   wcp-load.txt       the radio's load every 10 s, the whole test, also without a dongle (from /tmp/wcp/load.log)
+#   wcp-dhcp.txt       the access point's address server (busybox udhcpd)   (from /tmp/wcp/udhcpd.log)
+#   wcp-threads.txt    every thread of bt, media, devicemanager, race_daemon, carplayd, carplay_App, hmi, iap2d at
+#                      the main loop's start and at the end: scheduling policy, real-time priority, CPU ticks (threads.log)
 # At the test's start, about 30 s in, then every 60 s and at the end (one sync per copy); wcp-result.txt is this
 # script's log, kept in RAM.
+CPN=
+cpflush() { [ -z "$CPN" ] || { [ "$L" = "$T/result.log" ] && echo "$CPN" >> "$L"; CPN=; }; }
 copylogs() {
-    for p in result:result boot:boot bind:wcpbind plugin:devplugin pairing:wcpd translate:translate wifi:hostapd listen:probe power:power ssh:ssh load:load vmf:vmf; do
+    # the time the last copy took (below), into the log before this copy: the card's copy then equals the log in RAM
+    cpflush
+    _c0=$(ticks 2>/dev/null)
+    for p in result:result boot:boot bind:wcpbind plugin:devplugin pairing:wcpd translate:translate wifi:hostapd listen:probe power:power ssh:ssh load:load vmf:vmf dhcp:udhcpd threads:threads; do
         [ -f "$T/${p#*:}.log" ] && cat "$T/${p#*:}.log" > "$C/wcp-${p%%:*}.txt" 2>/dev/null
     done
     [ -f $T/vmf.log.1 ] && cat $T/vmf.log.1 > "$C/wcp-vmf.txt.1" 2>/dev/null
     sync
+    # how long the copy took (the card is mounted with "sync": each copy is a burst of card writes; lined up
+    # with any audio stutter); logged at the next copy
+    _c1=$(ticks 2>/dev/null)
+    case "$_c0$_c1" in *[!0-9]*|'') ;; *) CPN="(card copy at up=${_c0%??}: $(( (_c1 - _c0) * 10 )) ms)" ;; esac
+}
+# every thread of the radio's programs that may matter for cable CarPlay audio (16 Dec 2026: cuts every ~10 s with a
+# card in; bt alternates ~24 % / ~0 % per 10 s in the load log), read with built-ins from /proc: pid, tid, state,
+# scheduling policy (0 normal, 1 FIFO, 2 RR: real time), real-time priority, nice, priority, CPU ticks (10 ms) used
+# so far, name. Two tables (the main loop's start and the test's end): the difference shows which thread used the CPU.
+threads() {
+    _lb=$1
+    {
+        echo "== $_lb, uptime $(cat ${R}/proc/uptime)"
+        echo "pid tid state policy rt_prio nice prio utime stime name"
+        for _f in ${R}/proc/[0-9]*/stat; do
+            _l=; { read -r _l < $_f; } 2>/dev/null
+            _c=${_l#*(}; _c=${_c%)*}
+            case "$_c" in bt|media|devicemanager|race_daemon|carplayd|carplay_App|hmi|iap2d) ;; *) continue ;; esac
+            _p=${_f%/stat}; _p=${_p##*/}
+            for _t in ${R}/proc/$_p/task/[0-9]*/stat; do
+                _x=; { read -r _x < $_t; } 2>/dev/null; [ -n "$_x" ] || continue
+                _n=${_x#*(}; _n=${_n%)*}; _i=${_t%/stat}; _i=${_i##*/}
+                set -- ${_x##*) }
+                # from field 3 (state) on: utime 14, stime 15, priority 18, nice 19, rt_priority 40, policy 41
+                echo "$_p $_i $1 ${39:-?} ${38:-?} ${17:-?} ${16:-?} ${12:-?} ${13:-?} $_n"
+            done
+        done
+    } >> $T/threads.log 2>/dev/null
 }
 # Test length: 5 minutes from the test boot's start (the watcher's start, uptime U), or from now for a later fresh
 # wcp-test in the same boot; wcp-minutes.txt on the card (first line 1 to 60) changes it. The load log's summary and
@@ -494,7 +560,7 @@ T0=$(ticks)
 if [ "$MEM1" -lt $MINRAM ]; then
     say "== programs NOT unpacked: too little free RAM. Nothing of ours runs in this test (the radio and cable CarPlay are as always)."
     endnote "test boot, programs not unpacked"
-    say "== DONE"
+    cpflush; say "== DONE"
     copylogs
     case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
     exit 0
@@ -506,7 +572,7 @@ else
     say "== programs NOT unpacked: $WHYX. Nothing of ours runs in this test."
     rm -rf $X
     endnote "test boot, programs not unpacked"
-    say "== DONE"
+    cpflush; say "== DONE"
     copylogs
     case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
     exit 0
@@ -569,6 +635,9 @@ for d in ${R}/sys/bus/usb/devices/*; do
 done
 for m in arc4 hmac sha256_generic ccm cfg80211 bluetooth rfcomm btusb 8821cu; do
     say "loading $m"
+    # the two that touch the dongle (never run with a real one before): the log onto the card first, so a hang or
+    # a kernel crash there leaves "loading btusb" / "loading 8821cu" as the last line on the card
+    case $m in btusb|8821cu) copylogs ;; esac
     out=$(insmod "$X/$m.ko" 2>&1); say "  result $? $out"
     sleep ${STEP:-2}
 done
@@ -579,6 +648,9 @@ done
 say "== usb devices after"; usb
 say "== network"; say "$(ls ${R}/sys/class/net)"
 say "== bluetooth"; say "$(ls ${R}/sys/class/bluetooth 2>&1)"
+say "== waited $((n * ${STEP:-2})) s for wlan0 and hci0: wlan0 $([ -e ${R}/sys/class/net/wlan0 ] && echo yes || echo no), hci0 $([ -e ${R}/sys/class/bluetooth/hci0 ] && echo yes || echo no)"
+say "== kernel log, last 40 lines after loading the modules"; say "$($B timeout -s KILL 3 dmesg 2>/dev/null | $B tail -n 40)"
+copylogs
 
 CR=$(printf '\r')
 # ---- SSH for the debugging rounds (docs/WCPTEST8-STEPS.md "SSH"): our own Dropbear (scripts/build-all.sh stage
@@ -696,7 +768,7 @@ start_ap() { # $1 = hw_mode, $2 = channel
     n=0
     while [ $n -lt 15 ] && kill -0 $AP 2>/dev/null; do
         case "$(cat $T/hostapd.log)" in
-            *AP-ENABLED*) say "access point up: mode $1 channel $2"; CHANNEL=$2; APMODE=$1; return 0 ;;
+            *AP-ENABLED*) say "access point up: mode $1 channel $2"; CHANNEL=$2; APMODE=$1; APGONE=; return 0 ;;
         esac
         sleep 1; n=$((n+1))
     done
@@ -734,6 +806,23 @@ ap_down() {
 start_wcpd() {
     $X/wcpd ${R}/tmp/run/wcp/ap.env >> $T/wcpd.log 2>&1 &
     BT=$!
+    BTGONE=
+}
+# (log only) wcpd or hostapd ending by itself during the test: one line each, the log onto the card. Nothing is
+# restarted. (kill -0: the shell reaps its finished children while it runs the round's sleeps)
+gone() {
+    if [ -n "$BT" ] && [ -z "$BTGONE" ] && ! kill -0 $BT 2>/dev/null; then
+        wait $BT 2>/dev/null; BTGONE=$?
+        say "== $(cat ${R}/proc/uptime) wcpd ended by itself (exit status $BTGONE): Bluetooth pairing and the translator are off for the rest of the test; its last lines are in wcp-pairing.txt"
+        status "$ID8 up=$(upt): wcpd ended by itself (exit status $BTGONE): see wcp-pairing.txt"
+        copylogs
+    fi
+    if [ -n "$AP" ] && [ -z "$APGONE" ] && ! kill -0 $AP 2>/dev/null; then
+        wait $AP 2>/dev/null; APGONE=$?
+        say "== $(cat ${R}/proc/uptime) hostapd (the Wi-Fi access point) ended by itself (exit status $APGONE); its log is in wcp-wifi.txt"
+        status "$ID8 up=$(upt): the Wi-Fi access point ended by itself (exit status $APGONE): see wcp-wifi.txt"
+        copylogs
+    fi
 }
 # wcpd ends a running wireless session cleanly on TERM (TEARDOWN to carplayd, then the end messages to the HMI) and
 # exits; up to 12 s, then it is killed.
@@ -758,6 +847,9 @@ hci_down() { # Bluetooth off (the adapter stays off until wcpd's next start)
 
 DHCP=
 AP=
+APGONE=
+BTGONE=
+copylogs
 if [ -z "$PASS" ]; then
     say "== no Wi-Fi password, access point skipped"
 elif [ -e ${R}/sys/class/net/wlan0 ]; then
@@ -779,7 +871,7 @@ fi
 # off), "state=awake" otherwise. wcpd (translator) ends a running CarPlay session at once and starts none while in
 # standby. This script keeps Wi-Fi, SSH and Bluetooth up for the grace time (WCP_STANDBY_GRACE, default 120 s, or
 # the first line of wcp-standby.txt on the card: 0 to 3600), so the iPhone can come back if the car is switched on
-# again; after it, all three go off; if the radio wakes later within the test's 20 minutes, they come back.
+# again; after it, all three go off; if the radio wakes later within the test's time, they come back.
 # Whether Linux keeps running in standby at all (or the radio's VIP cuts the power) is unknown: car only.
 GRACE=${WCP_STANDBY_GRACE:-120}
 if [ -f "$C/wcp-standby.txt" ]; then
@@ -898,12 +990,15 @@ if [ -n "$DONGLE" ]; then
         say "== no wcp-vmf: standby cannot be seen in this test"
     fi
     say "pair your iPhone with RCD330 AIR now; this test runs $MIN minutes from the test boot's start (until uptime $ENDT s)"
+    status "$ID8 up=$(upt): dongle: Wi-Fi access point $([ -n "$DHCP" ] && echo "up (channel ${CHANNEL:-?})" || echo "NOT up"), Bluetooth $([ -n "$BT" ] && echo "on (RCD330 AIR)" || echo "NOT on"); pairing open until uptime $ENDT s"
     TICK=${TICK:-2}
 else
+    status "$ID8 up=$(upt): no dongle seen (no wlan0, no hci0): nothing to pair; the test runs on for the load log until uptime $ENDT s"
     say "== no Wi-Fi access point and no Bluetooth (no dongle?): nothing to pair. The test still runs $MIN minutes from the test boot's start (until uptime $ENDT s) for the load log: use the radio as usual (FM, USB music, cable CarPlay)"
     # nothing to watch between the copies: one sleep per round (fewer processes started while the load is measured)
     TICK=${TICK:-${STEP:-30}}
 fi
+threads "the main loop's start"
 n=0
 # Rounds of at most 30 s (STEP) until the test's end time (ENDT, uptime); the logs go onto the card at NEXTC (uptime):
 # 30 s after the test's start, then every 60 s. ROUNDS (tests only) fixes the number of rounds instead (copies then
@@ -923,6 +1018,7 @@ while [ $n -lt ${ROUNDS:-100000} ]; do
         sleep $tk; s=$((s+tk))
         power_tick $tk
     done
+    gone
     [ -f "$C/wcp-ssh-off" ] && ssh_stop "wcp-ssh-off on the card" && SSHWANT=
     # the logs onto the card about 30 s in, then every 60 s (the end copies them again)
     if [ -z "$ROUNDS" ]; then
@@ -945,6 +1041,7 @@ while [ $n -lt ${ROUNDS:-100000} ]; do
     n=$((n+1))
 done
 say "== $(cat ${R}/proc/uptime) end of the test"
+threads "the end of the test"
 if [ -n "$DONGLE" ]; then
     ssh_stop "end of the test"
     stop_wcpd
@@ -971,8 +1068,8 @@ say "== RAM: radio's /tmp $($B df -k ${R}/tmp 2>/dev/null | { read _h; read _f _
 rm -rf $X
 say "== kernel log"; dmesg >> "$L"
 endnote "test boot"
-say "== DONE"
+cpflush; say "== DONE"
 copylogs
-status "$ID8 up=$(upt): test ended; logs on this card. A fresh wcp-test starts another test (the radio restarts first unless this boot has the plug-in)"
+status "$ID8 up=$(upt): test ended; logs on this card. For another test: put a fresh wcp-test on the card, then take the card out, wait 20 s and put it back in (unless this boot has the plug-in it is armed: then restart the radio with the two knobs)"
 case ",$CARDOPTS," in *,ro,*) mount -o remount,ro "$CARD" 2>/dev/null ;; esac
 exit 0

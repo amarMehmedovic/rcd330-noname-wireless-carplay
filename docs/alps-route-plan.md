@@ -499,11 +499,19 @@ radio.
   profiles" request has a serial-port branch, and the radio's program already gives the module the iPhone's own
   iAP2 UUID as the search target. Earlier we found no way to make the radio dial (§3.1, §8). That holds for a
   dedicated command, but this generic path was not checked then.
-  - We followed the radio's program from the HMI's "connect this phone" message to the request it sends the module.
-    No step we read removes the serial-port bit; it only drops functions that are already connected. One inner
-    function is still unread, so this is plausible, not proven. Next: a short static check, then one emulator test.
-  - If it does, `wcpd` can ask the radio to open the iAP2 link once it is ready. The early-link "hold" rule (§3.2)
-    then becomes a fallback, and the §8 question "can the radio be made to reconnect the phone" is answered.
+  - **Follow-up check (16 Dec 2026, static, in our own copy of the radio's program): the radio's program does not
+    use it.** The inner function that was still unread turns the HMI's "connect this phone" request into module
+    functions using only two inputs: calls (hands-free) and music. Every other bit, including the serial-port one, is
+    dropped before the request is built. Every connect path goes through that step: known phone, new phone after
+    pairing, and reconnect. Link-loss reconnects also only cover calls and music.
+  - **Verdict: the radio does not dial the iPhone's iAP2 link through any message we can send.** The §3.1/§8 answer
+    ("no way to make the radio dial") stands. The only way would be a hook inside the Bluetooth program, the same kind
+    and risk as the advertisement-marker hook below.
+  - One stored list (the power-on auto-connect order) is not filtered the same way, and its contents on a real
+    radio are unread. It cannot be triggered by a message. Phase 0 at ignition already shows whether an iAP link
+    appears without the phone opening it.
+  - No emulator test was run. A silent result would not tell "dropped" from the request's other reasons to stay
+    silent, and the static result already settles it.
 - **The CarPlay audio mode in the module is switched by the HMI** when CarPlay audio starts and stops. Our emulator's
   wireless sessions show the HMI sending that message. The Bluetooth program's and the module's reaction is read in
   code only. So the module's call routing does not depend on which Bluetooth did the
@@ -534,16 +542,17 @@ car run shows iOS needs the marker. The module has no Bluetooth Low Energy suppo
   Bluetooth program for the duration.
 
 **Plan changes:**
-- Before Phase 1, add a ½–1 day check: does the radio's connect path let the serial-port bit through (static, then
-  the emulator's module model)?
-- If yes:
-  - C2 gains a "dial" step (about +1 day);
-  - the hold logic in C1 shrinks to a fallback (about −2 to −3 days);
-  - Phase 0 adds one step: ask the radio to connect the paired iPhone and watch whether an iAP link appears.
+- The ½–1 day check ("does the radio's connect path let the serial-port bit through?") is done: **no** (see the
+  follow-up above). So:
+  - no "dial" step in C2;
+  - the hold logic in C1 stays the primary design (§3.2);
+  - Phase 0 gets no dial step. It keeps its ignition watch, which also covers the one unfiltered stored list.
 - **Effort:** unchanged at about 3–4 weeks plus 2–4 car runs. The marker, if ever needed, is about +1–2 weeks.
-- **Confidence:** about 45–50 % (was 40–50 %). The two iOS-side unknowns in §1 are untouched by this analysis; the
-  small rise is only for the dial option.
+  A dial through a hook in the Bluetooth program would cost about the same as the marker, with the same risk.
+- **Confidence:** back to about 40–50 %. The two iOS-side unknowns in §1 are untouched by this analysis, and the
+  dial option that had raised it is gone.
 - **Risks (§7):**
-  - the boot-order risk shrinks if the dial works;
+  - the boot-order risk is unchanged: the hold rule carries it;
   - "iOS needs the marker" now has a defined fallback;
-  - new risk, only for that fallback: a hook in the Bluetooth program puts calls in the blast radius.
+  - new risk, only for that fallback (or a hook-based dial): a hook in the Bluetooth program puts calls in the blast
+    radius.

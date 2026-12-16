@@ -192,14 +192,17 @@ For a car-iteration check of the watcher and the test boot (W004 and later) with
 knobs that have run before; the order and the timings below are expected, not seen.
 
 **What can be shortened, and what cannot.** `run.sh`'s own test variables (`STEP`, `TICK`, `ROUNDS`, `WSTEP` (10 s
-between looks at the cards), `WPOLLS`, `MINUP` (no restart before uptime 90 s), `RBWAIT` (2 s before the restart),
-`WCP_STANDBY_GRACE`, `NOREBOOT`, `R`) are for `package/rehearse.sh` only: in the emulator `run.sh` is started by the
+between looks at the cards), `WPOLLS`, `WNOCARD` (the "armed boot but no card" window, 120 s),
+`WCP_STANDBY_GRACE`, `R`) are for `package/rehearse.sh` only: in the emulator `run.sh` is started by the
 installed `launch.sh` line with the radio's environment, and no `emu.sh` option passes them in (none is added on
 purpose: it would be an untested path). What does work is what the shipped `run.sh` reads from the card:
 `wcp-minutes.txt` (first line 1 to 60: the test length in minutes, default 5) and `wcp-standby.txt` (`UT_STANDBY`).
 So: the trigger is on the card from power-on (found at the watcher's first look, a few seconds after `launch.sh`,
 instead of a card put in by hand minutes later as in the W004 run, which armed at uptime 375 s), the restart still
 waits for uptime 90 s (`MINUP`), and the test boot runs 1 minute instead of 5.
+**Since W006 `run.sh` never calls `reboot`** (the owner restarts with the two knobs): `UT_CARDTEST=1`'s `reboot`
+stand-in (`cardtest-reboot.sh`) is no longer reached, so boot 1 below ends at "armed" in the card's `wcp-status.txt`
+(no "CARDTEST END"); start boot 2 by hand (`UT_CARDDIR`). The kit has not been adapted or run with W006.
 
 **States (checked 16 Dec 2026, read only).** In the native cache (`$C` below): `update-state.tar` is an old
 WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = the diagnostic build's (1d26e758…), so
@@ -222,8 +225,12 @@ today `$C/update-state.before.tar`; every `emu.sh state … --state` overwrites 
     # 1. boot 1 (~1.5 min): wcp-test on the card from power-on: armed at the watcher's first look, restart asked
     #    at uptime ~90 s (MINUP); "CARDTEST END" in ~/rcd330-native-emu/run/console.log, then quit
     UT_CARDTEST=1 $E layer installed --native; $BOOT
-    #    variant, the trigger put in at ~30 s: UT_CARDTEST=1 UT_CARDEMPTY=1 $E layer installed --native; $BOOT
-    #    and at ~30 s in another terminal: $G exec 'echo quicktest1 > /mnt/sdcard/wcp-test' (found within 10 s)
+    #    variant, a card put in later (W005 and later look at a card's files only when its mount line changes, so a
+    #    file written onto the mounted card is NOT seen: unmount it, wait more than one 10 s step, mount it again):
+    #    UT_CARDTEST=1 UT_CARDEMPTY=1 $E layer installed --native; $BOOT   and in another terminal at ~30 s:
+    #    $G exec 'echo quicktest1 > /mnt/sdcard/wcp-test; sync'     # card stays in: not armed (wcp-status.txt absent)
+    #    $G exec '/opt/dbg/busybox umount /mnt/sdcard'; sleep 15     # "card out" (a "cards: none" history line)
+    #    $G exec '/bin/busybox mount -t vfat /dev/mmcblk0p1 /mnt/sdcard'   # "card in": armed within 10 s
     # 2. boot 2, the test boot (~1.5 min): 1-minute test, boot 1's history carried over
     mkdir -p $C/quick-card; echo quicktest1 > $C/quick-card/wcp-test.armed; echo 1 > $C/quick-card/wcp-minutes.txt
     tr -d '\r' < ~/rcd330-native-emu/run/console.log | grep -a '^CARDTEST:   ' | sed 's/^CARDTEST:   //' > $C/quick-history.txt

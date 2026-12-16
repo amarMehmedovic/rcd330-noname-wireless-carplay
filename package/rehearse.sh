@@ -23,7 +23,7 @@
 #   remove    WCPREMOVE (no longer maintained; kept as it is)
 #   lines     the two launch.sh lines
 #   boot      boot.sh bind: watchdog, the RAM disk at /tmp/wcp
-#   watch     run.sh: the watcher and the card handler, watching over time (marker, history, restart)
+#   watch     run.sh: the watcher and the card handler, watching over time (marker, history, arming without a restart)
 #   archive   run.sh: programs.tar.xz at the test boot's start (damaged, no RAM disk, boot.sh's RAM limit)
 #   diag      boot.sh's trace, run.sh's diag lines, free-RAM limits
 #   realbin   the package's own ARM busybox unpacking the archive, the real wcpd --load-log
@@ -48,7 +48,11 @@ P8=${P8:-$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar}      # build int
 PF=${PF:-$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar}
 [ -f $PF ] || { echo "FAIL no $PF (scripts/build-all.sh package)"; exit 1; }
 PR=${PR:-$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar}
-BBX=build/busybox-full-emulator/busybox
+# RSHELL=<busybox> (opt-in): our scripts run under that busybox's sh, with its applets as the commands (e.g. the
+# radio's own version, 1.20.2, built from source: build/bb120/src/busybox-1.20.2/busybox). The stand-in programs
+# keep the default busybox (OBBX). Default: unchanged.
+BBX=${RSHELL:-build/busybox-full-emulator/busybox}; OBBX=build/busybox-full-emulator/busybox
+[ -z "${RSHELL:-}" ] || echo "== RSHELL: our scripts under $($BBX 2>&1 | head -n 1)"
 W=$(mktemp -d /tmp/rehearse8.XXXXXX)
 trap 'rm -rf "$W"' EXIT
 # the busybox applets as commands; stubs (no-op sleep, insmod, reboot ...) come first where a test asks
@@ -79,6 +83,9 @@ EOF
 sed -i "s#@W@#$W#g" $W/stubs/mount
 mkdir -p $W/mstub; ln -s $W/stubs/mount $W/mstub/mount
 printf '#!/bin/sh\necho "sleep $*" >> %s/sleep-calls\nexit 0\n' "$W" > $W/stubs/sleep
+# (1.36.1's sh has sleep built in, so this stand-in is never reached there; an older busybox (RSHELL, 1.20.2) has
+# no built-in sleep: then the stand-in sleeps for real, as the built-in does)
+[ -z "${RSHELL:-}" ] || printf '#!/bin/sh\necho "sleep $*" >> %s/sleep-calls\nexec %s sleep "$@"\n' "$W" "$PWD/$OBBX" > $W/stubs/sleep
 chmod +x $W/stubs/*
 SH="$PWD/$BBX sh"
 BBPATH=$W/bb
@@ -282,6 +289,10 @@ check "mount does nothing (exit 0, no RAM disk): no bind, nothing left in the ra
 rbd; mkdir -p $W/rb/tmp/wcp; echo x > $W/rb/tmp/wcp/somefile; bs $W/rb WAIT=1
 check "/tmp/wcp there already with a file, not a RAM disk: never mounted over, no bind, the file untouched" '[ ! -f $W/mount-calls ] && [ ! -f $W/wcpbind-calls ] && [ "$(cat $W/rb/tmp/wcp/somefile)" = x ] && [ "$(ls $W/rb/tmp/wcp)" = somefile ]'
 check "trace: /tmp/wcp there already: mkdir failed, waited, exit reason" 'grep -q "^ramdisk: $W/rb/tmp/wcp exists already (mkdir failed)" $W/rb/tmp/wcp-boot.trace && grep -q "^exit: no RAM disk at $W/rb/tmp/wcp: no bind" $W/rb/tmp/wcp-boot.trace'
+rbd; bs $W/rb
+check "trace: no carplayd in /proc: carplayd before the bind: none" 'grep -q "^carplayd before the bind: none$" $W/rb/tmp/wcp-boot.trace'
+rbd; mkdir -p $W/rb/proc/1054; printf '/opt/carplayd\000' > $W/rb/proc/1054/cmdline; echo "b6f00000-b6f10000 r-xp 00000000 1f:02 123 /opt/lib/libCarPlayPlatformDevice.so" > $W/rb/proc/1054/maps; bs $W/rb
+check "trace: carplayd already running (NUL-ended cmdline) with its device plug-in: named with its pid (W004 always said none)" 'grep -q "^carplayd before the bind: pid 1054, device plug-in loaded: yes$" $W/rb/tmp/wcp-boot.trace'
 fi
 
 # $W/ra: the radio root of every run.sh section (ra_setup); the later sections start from it as the watch section
@@ -294,20 +305,20 @@ ra_setup() {
     printf '#!/bin/sh\necho "$*" >> %s/wcpbind-calls\n' "$W" > $W/ra/opt/wcp/plugin/wcpbind
 }
 ST=$W/ra/opt/wcp/state; HI=$ST/history.txt
-# the watcher, one look at the cards (WPOLLS=1), no waiting before the restart (MINUP=0)
-rs() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 MINUP=0 RBWAIT=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
+# the watcher, one look at the cards (WPOLLS=1)
+rs() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
 # the card handler alone, as the watcher starts it for /card
-rsc() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 MINUP=0 RBWAIT=0 "$@" $SH $W/ra/opt/wcp/run.sh card /card "$(awk '$2=="/card"{print $4}' $W/ra/proc/mounts)"; }
+rsc() { env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 "$@" $SH $W/ra/opt/wcp/run.sh card /card "$(awk '$2=="/card"{print $4}' $W/ra/proc/mounts)"; }
 newboot() { rm -rf $W/ra/tmp/*; sed -i '/ tmpfs /d' $W/ra/proc/mounts; echo "$1" > $W/ra/proc/sys/kernel/random/boot_id; echo "20.00 1.00" > $W/ra/proc/uptime; rm -f $W/stub-calls $W/wcpbind-calls $W/sleep-calls; }
 rootro() { [ "$(awk '$2=="/"{o=$4} END{print o}' $W/ra/proc/mounts | cut -d, -f1)" = ro ]; }
 windows() { echo "$(grep -c "remount,rw /$" $W/stub-calls 2>/dev/null)/$(grep -c "remount,ro /$" $W/stub-calls 2>/dev/null)"; }   # rw/ro remounts of /
 mkdir -p $W/wstubs; for c in insmod dmesg mount reboot; do cp $W/stubs/$c $W/wstubs/; done
-wrs() { env -i PATH=$W/wstubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WSTEP=1 MINUP=0 RBWAIT=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
+wrs() { env -i PATH=$W/wstubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WSTEP=1 "$@" $SH $W/ra/opt/wcp/run.sh; }
 if sec watch; then
 echo "== run.sh: the watcher and the card handler (sleep, insmod, mount, reboot, dmesg are stubs here)"
 ra_setup
 newboot b0; rs
-check "start, no card: one write window (root rw, then ro again), start line in the history, last-boot = this boot" '[ "$(windows)" = 1/1 ] && rootro && [ "$(cat $ST/last-boot)" = b0 ] && grep -q "^b0 up=20.00 start: 5614; watcher pid [0-9]*; marker none; launch.sh L1 x0 L2 x0; free RAM 700000 KiB; root ro$" $HI'
+check "start, no card: one write window (root rw, then ro again), start line in the history, last-boot = this boot" '[ "$(windows)" = 1/1 ] && rootro && [ "$(cat $ST/last-boot)" = b0 ] && grep -q "^b0 up=20.00 start: 5614; watcher pid [0-9]*; marker none; launch.sh L1 x0 L2 x0; free RAM 700000 KiB; root ro; /pss2/wcp missing$" $HI'
 check "start, no card: nothing on the card, no marker, no restart, the radio's /tmp holds only the watcher's lock" '[ -z "$(ls $W/ra/card)" ] && [ ! -e $ST/bind-next-boot ] && ! grep -q reboot $W/stub-calls && [ "$(ls -A $W/ra/tmp)" = wcp-watch ]'
 h0=$(wc -l < $HI); rm -f $W/stub-calls; rs
 check "a second start in the same boot (last-boot holds its id): stops at once, writes nothing" '[ "$(wc -l < $HI)" = $h0 ] && [ ! -f $W/stub-calls ]'
@@ -317,9 +328,9 @@ check "card without wcp-test: nothing written to the card; the card is in the hi
 echo "mypassword1" > $W/ra/card/wcp-test
 newboot b1; rm -f $ST/last-boot; rs
 check "boot 1: wcp-test -> wcp-test.armed, marker = this boot's id, in /opt/wcp/state (not /pss2)" '[ ! -f $W/ra/card/wcp-test ] && [ -f $W/ra/card/wcp-test.armed ] && [ "$(cat $ST/bind-next-boot)" = b1 ] && [ ! -e $W/ra/pss2/wcp ]'
-check "boot 1: radio restarted once, nothing loaded or unpacked; /tmp: our (empty) RAM disk and the lock; root read-only again" '[ "$(grep -c reboot $W/stub-calls)" = 1 ] && ! grep -q insmod $W/stub-calls && [ "$(ls -A $W/ra/tmp | tr "\n" " ")" = "wcp wcp-watch " ] && [ -z "$(ls -A $W/ra/tmp/wcp)" ] && grep -q "^wcp $W/ra/tmp/wcp tmpfs " $W/ra/proc/mounts && rootro && [ "$(windows)" = "$(grep -c "remount,ro /$" $W/stub-calls)/$(grep -c "remount,rw /$" $W/stub-calls)" ]'
-check "boot 1: history: start, cards, armed (marker written: restarting), in that order" 'grep -q "^b1 up=20.00 cards: /card\[wcp-test\]$" $HI && grep -q "^b1 up=20.00 armed: wcp-test -> wcp-test.armed on /card; marker written: restarting$" $HI && [ "$(grep -n "^b1 .*start:" $HI | cut -d: -f1)" -lt "$(grep -n "^b1 .*armed:" $HI | cut -d: -f1)" ]'
-check "boot 1: wcp-status.txt on the card: found (first thing, with this boot's history so far), then armed" 'head -n 1 $W/ra/card/wcp-status.txt | grep -q "^== b1 up=20.00: found wcp-test on /card (card remounted rw (status 0); watcher running since up=20.00; free RAM 700000 KiB; root ro)$" && grep -q "^  b1 up=20.00 start: 5614; watcher" $W/ra/card/wcp-status.txt && grep -q "^b1 up=20.00: armed (wcp-test -> wcp-test.armed, marker written); restarting the radio now$" $W/ra/card/wcp-status.txt'
+check "boot 1: armed, NO restart (W006: the owner restarts with the knobs), nothing loaded or unpacked; /tmp: our (empty) RAM disk and the lock; root read-only again" '! grep -q reboot $W/stub-calls && ! grep -q insmod $W/stub-calls && [ "$(ls -A $W/ra/tmp | tr "\n" " ")" = "wcp wcp-watch " ] && [ -z "$(ls -A $W/ra/tmp/wcp)" ] && grep -q "^wcp $W/ra/tmp/wcp tmpfs " $W/ra/proc/mounts && rootro && [ "$(windows)" = "$(grep -c "remount,ro /$" $W/stub-calls)/$(grep -c "remount,rw /$" $W/stub-calls)" ]'
+check "boot 1: history: start, cards, armed (marker written: restart with the two knobs), in that order" 'grep -q "^b1 up=20.00 cards: /card\[wcp-test\]$" $HI && grep -q "^b1 up=20.00 armed: wcp-test -> wcp-test.armed on /card; marker written: restart the radio now by holding the two knobs; the next start is the test start$" $HI && [ "$(grep -n "^b1 .*start:" $HI | cut -d: -f1)" -lt "$(grep -n "^b1 .*armed:" $HI | cut -d: -f1)" ]'
+check "boot 1: wcp-status.txt on the card: found (first thing, with this boot's history so far), then armed" 'head -n 1 $W/ra/card/wcp-status.txt | grep -q "^== b1 up=20.00: found wcp-test on /card (card remounted rw (status 0); watcher running since up=20.00; free RAM 700000 KiB; root ro)$" && grep -q "^  b1 up=20.00 start: 5614; watcher" $W/ra/card/wcp-status.txt && grep -q "^b1 up=20.00: armed (wcp-test -> wcp-test.armed, marker written): restart the radio now by holding the two knobs; the next start is the test start$" $W/ra/card/wcp-status.txt'
 check "card read-only in /proc/mounts: remounted rw, logged with the options" 'grep -q "^-- card: /card options ro,relatime; remounted rw (status 0)$" $W/ra/card/wcp-result.txt && grep -q "remount,rw /card" $W/stub-calls'
 check "diag boot 1: the watcher's start, launch.sh line counts, root, free RAM, no trace (normal), the state folder listing with the marker; also in wcp-boot-trace.txt" 'grep -q "^-- diag (boot 1, marker written, before the restart): run.sh (watcher) started at up=20.00, now up=20.00; boot id b1; marker at the watcher.s start: none, now: b1; /opt/launch.sh: L1 x0 L2 x0; root ro; free RAM 700000 KiB (MemFree + Cached); plug-in bound: no; marker-consumed: no; boot.log: no$" $W/ra/card/wcp-result.txt && grep -q "^wcpbind status:" $W/ra/card/wcp-result.txt && grep -q "^(no trace: boot.sh did not run in this boot)$" $W/ra/card/wcp-result.txt && grep -q "^ls -la /opt/wcp/state /pss2 /pss2/wcp:" $W/ra/card/wcp-result.txt && grep -q "bind-next-boot$" $W/ra/card/wcp-result.txt && grep -q "^== boot 1, marker written, before the restart$" $W/ra/card/wcp-boot-trace.txt'
 rm -f $W/stub-calls $W/wcpbind-calls
@@ -364,39 +375,56 @@ newboot b4; rs; newboot b5; rs
 check "plug-in not in place in the test boot: listen test instead, reason logged" '[ -f $W/ra/card/wcp-test.used ] && grep -q "mode listen, plug-in in place: no" $W/ra/card/wcp-result.txt && grep -q "listen test runs instead" $W/ra/card/wcp-result.txt'
 rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; rm -rf $ST; mkdir -p $ST/bind-next-boot/x
 newboot b6; rs
-check "marker cannot be written: no restart, trigger -> wcp-test.failed, said so on the card and in the history" '! grep -q reboot $W/stub-calls 2>/dev/null && grep -q "could not write" $W/ra/card/wcp-result.txt && [ -f $W/ra/card/wcp-test.failed ] && grep -q "^b6 up=20.00 armed: wcp-test -> wcp-test.armed on /card; marker NOT written: no restart$" $HI && grep -q "NOT armed" $W/ra/card/wcp-status.txt && rootro'
+check "marker cannot be written: no restart, trigger -> wcp-test.failed, said so on the card and in the history" '! grep -q reboot $W/stub-calls 2>/dev/null && grep -q "could not write" $W/ra/card/wcp-result.txt && [ -f $W/ra/card/wcp-test.failed ] && grep -q "^b6 up=20.00 armed: wcp-test -> wcp-test.armed on /card; marker NOT written: not armed$" $HI && grep -q "NOT armed" $W/ra/card/wcp-status.txt && rootro'
 rm -rf $ST; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; : > $W/no-remount
 newboot b7; rs; rm -f $W/no-remount
 check "root file system cannot be made writable: no history, no marker, no restart; trigger -> wcp-test.failed, the reason and this boot's lines on the card" '[ ! -e $ST/bind-next-boot ] && [ ! -e $HI ] && ! grep -q reboot $W/stub-calls && [ -f $W/ra/card/wcp-test.failed ] && grep -q "NOT armed: the one-boot marker could not be written (the root file system could not be made writable (mount: permission denied))" $W/ra/card/wcp-status.txt && grep -q "^  b7 up=20.00 start: 5614; watcher" $W/ra/card/wcp-status.txt && grep -q "^ *(not written: the root file system could not be made writable" $W/ra/card/wcp-status.txt && rootro'
 rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; : > $W/ro-stuck
 newboot b8; rs; rm -f $W/ro-stuck
-check "root stays writable (remount ro refused): still restarts (the marker is written and synced), the warning in the history and on the card" '[ "$(cat $ST/bind-next-boot)" = b8 ] && grep -q reboot $W/stub-calls && grep -q "warning: the root file system stayed writable (mount: / is busy)" $W/ra/card/wcp-status.txt'
+check "root stays writable (remount ro refused): still armed (the marker is written and synced), no restart, the warning in the history and on the card" '[ "$(cat $ST/bind-next-boot)" = b8 ] && ! grep -q reboot $W/stub-calls && grep -q "warning: the root file system stayed writable (mount: / is busy)" $W/ra/card/wcp-status.txt'
 sed -i 's#^\(ubi0:rootfs / ubifs \)rw#\1ro#' $W/ra/proc/mounts; : > $W/no-remount; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test.armed
 newboot b9; rs; rm -f $W/no-remount
 check "test boot whose marker cannot be deleted (root not writable): no bind, marker kept, trigger -> wcp-test.failed" '[ "$(cat $ST/bind-next-boot)" = b8 ] && ! grep -q "^on" $W/wcpbind-calls 2>/dev/null && [ -f $W/ra/card/wcp-test.failed ] && grep -q "the marker stays, no plug-in this boot" $W/ra/card/wcp-status.txt'
 rm -rf $ST; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; rm -f $W/ra/proc/sys/kernel/random/boot_id
 rm -rf $W/ra/tmp/*; rm -f $W/stub-calls; rs
 check "no boot id: the watcher does not start: no marker, no restart" '! grep -q reboot $W/stub-calls 2>/dev/null && [ ! -e $ST/bind-next-boot ] && [ -f $W/ra/card/wcp-test ]'
-# the 90 s rule before the restart (a WCPPHONES add-on calls its start good after about 30 s of hmi)
-rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot w1
-( env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 RBWAIT=0 $SH $W/ra/opt/wcp/run.sh ) & WP=$!
-sleep 3; r1=$(grep -c reboot $W/stub-calls); echo "95.00 1.00" > $W/ra/proc/uptime; wait $WP
-check "armed 20 s after the start: waits until 90 s after the start before the restart (none while the uptime stayed at 20 s)" '[ "$r1" = 0 ] && [ "$(grep -c reboot $W/stub-calls)" = 1 ]'
-rm -f $W/ra/card/* $ST/bind-next-boot; echo pw > $W/ra/card/wcp-test; newboot w2; echo "95.00 1.00" > $W/ra/proc/uptime; t0=$(date +%s)
-env -i PATH=$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 RBWAIT=0 $SH $W/ra/opt/wcp/run.sh; t1=$(date +%s)
-check "armed 95 s after the start: no wait" '[ $((t1-t0)) -le 1 ] && [ "$(grep -c reboot $W/stub-calls)" = 1 ]'
+# W006: no restart of our own; the shipped run.sh has no reboot call (comments aside)
+check "run.sh never restarts the radio (no reboot outside comments)" '! grep -v "^ *#" $W/ra/opt/wcp/run.sh | grep -qw reboot'
+# /pss2/wcp on the start line: present with files at 2 levels
+rm -rf $ST $W/ra/card/*; mkdir -p $W/ra/pss2/wcp/ssh; : > $W/ra/pss2/wcp/phones; : > $W/ra/pss2/wcp/ssh/k1; : > $W/ra/pss2/wcp/ssh/k2; newboot bb1; rs; rm -rf $W/ra/pss2/wcp
+check "start line names /pss2/wcp: present, its file count (2 levels) and top names" 'grep -q "^bb1 up=20.00 start: .*; root ro; /pss2/wcp present, 3 files (phones ssh)$" $HI'
 rm -rf $ST $W/ra/card/*
 echo "== run.sh: watching over time (real sleep, 1 s steps here, 10 s on the radio)"
-newboot ad1; ( wrs WPOLLS=8 ) & WP=$!
-sleep 2.5; echo "620.00 1.00" > $W/ra/proc/uptime; echo pw > $W/ra/card/wcp-test; wait $WP
-check "a trigger put on the card 10 minutes after the start (the watcher started at 20 s): armed and restarted within a step" '[ -f $W/ra/card/wcp-test.armed ] && [ "$(cat $ST/bind-next-boot)" = ad1 ] && [ "$(grep -c reboot $W/stub-calls)" = 1 ] && grep -q "^ad1 up=20.00 start:" $HI && grep -q "^ad1 up=620.00 armed: wcp-test -> wcp-test.armed on /card; marker written: restarting$" $HI'
-check "... the watcher wrote nothing while only watching: windows only for the start and the arming" '[ "$(grep -c "^ad1 " $HI)" = 3 ] && [ "$(windows)" = 3/3 ]'
-rm -rf $ST $W/ra/card/*; newboot ad2; ( wrs WPOLLS=8 ) & WP=$!; sleep 1.5
-( wrs WPOLLS=2 ); sleep 1; rm -rf $W/ra/tmp/wcp-watch; sleep 1.5; echo pw > $W/ra/card/wcp-test; wait $WP
-check "one watcher only: a second start in the same boot stops at once; the running one stops (writing nothing) when its lock folder is gone (the shutdown's new /tmp)" '[ "$(grep -c "^ad2 .*start:" $HI)" = 1 ] && [ -f $W/ra/card/wcp-test ] && [ ! -e $ST/bind-next-boot ] && ! grep -q reboot $W/stub-calls'
+CL="/dev/mmcblk0p1 /card vfat ro,relatime 0 0"
+cardout() { sed -i '\# /card #d' $W/ra/proc/mounts; }
+cardin() { echo "$CL" >> $W/ra/proc/mounts; }
+until_hist() { _i=0; until grep -q "$1" $HI 2>/dev/null || [ $_i -ge 300 ]; do sleep 0.1; _i=$((_i+1)); done; }
+# the card is in from the start (empty); the re-look 2 steps after a change is put out of reach here (WRELOOK=100)
+newboot ad1; ( wrs WPOLLS=60 WRELOOK=100 ) & WP=$!
+until_hist "^ad1 up=20.00 cards: /card\[\]$"; echo pw > $W/ra/card/wcp-test; sleep 3.5
+check "a fresh wcp-test on a card that stays in is NOT seen (W005: the card's files are not looked at while idle, only /proc/mounts)" '[ -f $W/ra/card/wcp-test ] && [ ! -f $W/ra/card/wcp-status.txt ] && ! grep -q reboot $W/stub-calls 2>/dev/null && [ ! -e $ST/bind-next-boot ]'
+cardout; until_hist "^ad1 up=20.00 cards: none$"; echo "620.00 1.00" > $W/ra/proc/uptime; cardin
+until_hist "^ad1 up=620.00 armed:"; sleep 2.5; cardout; sleep 1.5; cardin; sleep 2.5; ps_ad1=$(kill -0 $WP 2>/dev/null && echo alive); rm -rf $W/ra/tmp/wcp-watch; wait $WP
+check "the card taken out and put back in (10 minutes after the start): looked at and armed within a step, no restart" '[ -f $W/ra/card/wcp-test.armed ] && [ "$(cat $ST/bind-next-boot)" = ad1 ] && ! grep -q reboot $W/stub-calls && grep -q "^ad1 up=20.00 start:" $HI && grep -q "^ad1 up=620.00 cards: /card\[wcp-test\]$" $HI && grep -q "^ad1 up=620.00 armed: wcp-test -> wcp-test.armed on /card; marker written: restart the radio now by holding the two knobs; the next start is the test start$" $HI'
+check "after arming the watcher keeps idling: card out and in again in the same boot: still wcp-test.armed (not .failed), marker kept, one status note, nothing more in the history" '[ "$ps_ad1" = alive ] && [ -f $W/ra/card/wcp-test.armed ] && [ ! -f $W/ra/card/wcp-test.failed ] && [ "$(cat $ST/bind-next-boot)" = ad1 ] && [ "$(grep -c "found wcp-test" $W/ra/card/wcp-status.txt)" = 1 ] && [ "$(grep -c "^ad1 .*armed:" $HI)" = 1 ]'
+check "... the watcher wrote only at the start, per look with a new answer (card in, out, in again) and at the arming" '[ "$(grep -c "^ad1 " $HI)" = 5 ] && [ "$(windows)" = 5/5 ]'
+# the radio mounts the card before its files can be read: one more look 2 steps after the change
+rm -rf $ST $W/ra/card/*; cardout; newboot ad4; ( wrs WPOLLS=60 ) & WP=$!
+until_hist "^ad4 up=20.00 start:"; cardin; until_hist "^ad4 up=20.00 cards: /card\[\]$"; echo pw > $W/ra/card/wcp-test; until_hist "^ad4 .*armed:"; rm -rf $W/ra/tmp/wcp-watch; wait $WP
+check "card mounted, trigger readable only a moment later: found by the one re-look 2 steps after the change" '[ -f $W/ra/card/wcp-test.armed ] && [ "$(cat $ST/bind-next-boot)" = ad4 ] && grep -q "^ad4 up=20.00 cards: /card\[wcp-test\]$" $HI && [ "$(grep -n "^ad4 .*cards: /card\[\]$" $HI | cut -d: -f1)" -lt "$(grep -n "^ad4 .*cards: /card\[wcp-test\]$" $HI | cut -d: -f1)" ]'
+rm -rf $ST $W/ra/card/*; cardin; newboot ad5; ( wrs WPOLLS=7 ) & WP=$!; wait $WP
+check "no trigger: one look at the start and one re-look, then nothing (a single history line for the card)" '[ "$(grep -c "^ad5 .*cards:" $HI)" = 1 ] && [ ! -f $W/ra/card/wcp-status.txt ]'
+# W006: the test boot (marker from the arming boot, consumed at the start) with no card: one line after the window
+rm -rf $ST $W/ra/card/*; cardout; mkdir -p $ST; echo ae0 > $ST/bind-next-boot; newboot ae1; ( wrs WPOLLS=7 WNOCARD=3 ) & WP=$!
+until_hist "^ae1 up=20.00 start:"; sleep 1.5; echo "25.00 1.00" > $W/ra/proc/uptime; wait $WP
+check "armed boot but no card: marker consumed, bound once, exactly one history line after the window, nothing on the card, no restart" '[ ! -e $ST/bind-next-boot ] && [ "$(grep -c "^on" $W/wcpbind-calls)" = 1 ] && [ "$(grep -c "^ae1 up=25.00 armed boot but no card: " $HI)" = 1 ] && [ "$(grep -c "^ae1 " $HI)" = 4 ] && [ -z "$(ls -A $W/ra/card)" ] && ! grep -q reboot $W/stub-calls 2>/dev/null'
+cardin
+rm -rf $ST $W/ra/card/*; newboot ad2; ( wrs WPOLLS=30 ) & WP=$!; until_hist "^ad2 up=20.00 start:"
+( wrs WPOLLS=2 ); sleep 1; rm -rf $W/ra/tmp/wcp-watch; sleep 1.5; echo pw > $W/ra/card/wcp-test; cardout; sleep 1.5; cardin; wait $WP
+check "one watcher only: a second start in the same boot stops at once; the running one stops (writing nothing) when its lock folder is gone (the shutdown's new /tmp), also for a card put in again then" '[ "$(grep -c "^ad2 .*start:" $HI)" = 1 ] && [ -f $W/ra/card/wcp-test ] && [ ! -e $ST/bind-next-boot ] && ! grep -q reboot $W/stub-calls'
 mkdir -p $W/mvstub; printf '#!/bin/sh\ncase "$1" in */wcp-test) exit 1 ;; esac\nexec %s/bb/mv "$@"\n' "$W" > $W/mvstub/mv; chmod +x $W/mvstub/mv
 rm -rf $ST $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot ad3
-env -i PATH=$W/mvstub:$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=4 WSTEP=0 MINUP=0 RBWAIT=0 $SH $W/ra/opt/wcp/run.sh
+env -i PATH=$W/mvstub:$W/stubs:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=4 WSTEP=0 $SH $W/ra/opt/wcp/run.sh
 check "the trigger cannot be renamed (card stuck read-only): handled once, not again every step (no loop), no restart" '[ "$(grep -c "found wcp-test" $W/ra/card/wcp-status.txt)" = 1 ] && ! grep -q reboot $W/stub-calls && [ ! -e $ST/bind-next-boot ]'
 rm -rf $ST $W/ra/card/*; mkdir -p $ST; i=0; while [ $i -lt 120 ]; do echo "old$i up=1.00 start: an older line of about eighty characters to fill the file up ......" >> $HI; i=$((i+1)); done
 newboot ac; rs
@@ -408,7 +436,7 @@ elif anysel archive diag realbin wifi ssh nodongle length standby; then
 fi
 
 nothing() { ! grep -q insmod $W/stub-calls 2>/dev/null && [ ! -e $W/ra/tmp/wcp/bin ] && [ ! -f $W/ra/card/wcp-load.txt ] && ! pgrep -f "$W/ra/tmp/wcp/bin/" >/dev/null && [ -f $W/ra/card/wcp-test.used ] && ! grep -q "load log started" $W/ra/card/wcp-result.txt; }
-tboot() { rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot d1; rs NOREBOOT=1; newboot d2; rm -f $W/stub-calls; rs "$@"; }
+tboot() { rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot d1; rs; newboot d2; rm -f $W/stub-calls; rs "$@"; }
 if sec archive; then
 echo "== run.sh: the archive at the start of the test boot (damaged, cannot be unpacked, no RAM disk)"
 echo "... WCPDEV-WRAPPER-1 /tmp/wcp/stock/libCarPlayPlatformDevice.so ..." > $W/ra/opt/lib/libCarPlayPlatformDevice.so
@@ -420,16 +448,16 @@ check "archive missing: the same" 'grep -q "programs NOT unpacked: .*missing or 
 cp $W/arch.real $W/ra/opt/wcp/programs.tar.xz
 # unpacking itself fails (hash right): a busybox whose tar stops half-way with status 1
 mkdir -p $W/bbarm; cp $W/ra/opt/wcp/busybox $W/bbarm/busybox      # (busybox only acts as an applet runner under its own name)
-printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; rm -f "$5/wcpd"; echo "tar: short read" >&2; exit 1; fi\nexec %s "$@"\n' "$PWD/$BBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
+printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; rm -f "$5/wcpd"; echo "tar: short read" >&2; exit 1; fi\nexec %s "$@"\n' "$PWD/$OBBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
 tboot
 check "unpacking fails at run time (tar status 1): logged with tar's message, the half-unpacked folder removed, nothing runs" 'grep -q "programs NOT unpacked: unpacking failed: tar: short read" $W/ra/card/wcp-result.txt && grep -q "== DONE" $W/ra/card/wcp-result.txt && nothing'
-printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; r=$?; echo x >> "$5/hostapd"; exit $r; fi\nexec %s "$@"\n' "$PWD/$BBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
+printf '#!%s sh\nif [ "$1" = tar ]; then %s "$@"; r=$?; echo x >> "$5/hostapd"; exit $r; fi\nexec %s "$@"\n' "$PWD/$OBBX" "$W/bbarm/busybox" "$W/bbarm/busybox" > $W/ra/opt/wcp/busybox
 tboot
 check "a file comes out of the archive changed (tar status 0): caught by the manifest inside the archive, nothing runs" 'grep -q "programs NOT unpacked: hostapd came out of the archive damaged" $W/ra/card/wcp-result.txt && nothing'
 cp $W/bbarm/busybox $W/ra/opt/wcp/busybox
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot e1; : > $W/no-mount; rs NOREBOOT=1; rm -f $W/no-mount
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot e1; : > $W/no-mount; rs; rm -f $W/no-mount
 check "boot 1 without a RAM disk (mount does nothing): not armed, no restart, said so on the card, trigger -> wcp-test.failed, nothing in /tmp but the lock" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -f $W/ra/card/wcp-test ] && [ ! -e $ST/bind-next-boot ] && grep -q "RAM disk could not be mounted at /tmp/wcp" $W/ra/card/wcp-result.txt && ! grep -qE "reboot|insmod" $W/stub-calls && [ "$(ls -A $W/ra/tmp)" = wcp-watch ]'
-rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot e2; rs NOREBOOT=1; newboot e3; : > $W/no-mount; rs; rm -f $W/no-mount
+rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot e2; rs; newboot e3; : > $W/no-mount; rs; rm -f $W/no-mount
 check "test boot without a RAM disk: no bind, nothing unpacked or loaded, said so on the card, trigger -> wcp-test.failed, only boot.sh's trace and the lock in /tmp" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -f $W/ra/card/wcp-test.armed ] && grep -q "RAM disk could not be mounted" $W/ra/card/wcp-result.txt && ! grep -q insmod $W/stub-calls && [ "$(ls -A $W/ra/tmp | tr "\n" " ")" = "wcp-boot.trace wcp-watch " ]'
 # free RAM (MemFree + Cached) below 24 + 64 MiB = 90112 KiB: nothing mounted, bound, unpacked or started by run.sh;
 # boot.sh's own limit is 16384 KiB since 16 Dec 2026 (it only writes a few KiB; first car run)
@@ -475,25 +503,25 @@ newroot $W/rl $PS; run $W/rl $W/installF.sh   # (r1 had WCPREMOVE by now)
 check "the launch.sh lines run.sh counts are exactly the ones the install writes (L1, L2)" '[ "$(grep -cxF "$(sed -n "s/^L1=.\(.*\).\$/\1/p" $W/ra/opt/wcp/run.sh)" $W/rl/opt/launch.sh)" = 1 ] && [ "$(grep -cxF "$(sed -n "s/^L2=.\(.*\).\$/\1/p" $W/ra/opt/wcp/run.sh)" $W/rl/opt/launch.sh)" = 1 ]'
 # the car's case (16 Dec 2026): boot 1 arms; in boot 2 boot.sh stops early (here: free RAM), run.sh then mounts the
 # RAM disk itself and lands in "armed, but no test boot"
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot fa01; rs NOREBOOT=1
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot fa01; rs
 newboot fa02; mem $W/ra 10000 6000; rs WPOLLS=0 2>/dev/null; mem $W/ra 600000 100000; rm -f $W/stub-calls
 sed -i 's| /card vfat ro,relatime | /card vfat rw,relatime |' $W/ra/proc/mounts; rsc
 check "card already rw (as the radio's own mount may be): not remounted, said so; the failure branch syncs once at its end" '! grep -q "remount,rw /card" $W/stub-calls && grep -q "^-- card: /card options rw,relatime; already rw, not remounted$" $W/ra/card/wcp-result.txt'
 sed -i 's| /card vfat rw,relatime | /card vfat ro,relatime |' $W/ra/proc/mounts
 check "car case: trigger -> wcp-test.failed; boot.sh's reason, run.sh's diag (marker consumed, no boot log), state listing and mounts on the card; boot 1's part kept" '[ -f $W/ra/card/wcp-test.failed ] && grep -q "^exit: free RAM 16000 KiB" $W/ra/card/wcp-result.txt && grep -q "^-- diag (armed, but no test boot): .*boot id fa02; .*free RAM 700000 KiB (MemFree + Cached); plug-in bound: [a-z]*; marker-consumed: no; boot.log: no$" $W/ra/card/wcp-result.txt && grep -q "^-- at run.sh.s end (armed, but no test boot): plug-in bound: [a-z]*; our processes: " $W/ra/card/wcp-result.txt && grep -q "^mounts (/, /tmp, /tmp/wcp, /pss1, /pss2, card):" $W/ra/card/wcp-result.txt && grep -q "^ls -la /opt/wcp/state /pss2 /pss2/wcp:" $W/ra/card/wcp-result.txt && ! grep -q "STILL there" $W/ra/card/wcp-result.txt && grep -q "^== boot 1, marker written" $W/ra/card/wcp-boot-trace.txt && grep -q "^== armed, but no test boot$" $W/ra/card/wcp-boot-trace.txt && grep -q "^exit: free RAM 16000 KiB" $W/ra/card/wcp-boot-trace.txt && ! grep -qE "reboot|insmod" $W/stub-calls'
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; head -c 16300 /dev/zero | tr "\0" a > $W/ra/card/wcp-boot-trace.txt; newboot fa05; rs NOREBOOT=1
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; head -c 16300 /dev/zero | tr "\0" a > $W/ra/card/wcp-boot-trace.txt; newboot fa05; rs
 check "card copy of the trace: never past 16 KiB (a full file is left as it is); wcp-result.txt still has the diag" '[ "$(wc -c < $W/ra/card/wcp-boot-trace.txt)" = 16300 ] && grep -q "^-- diag (boot 1" $W/ra/card/wcp-result.txt'
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot fa08; rs NOREBOOT=1; rm -f $ST/bind-next-boot; newboot fa09; rm -f $W/stub-calls; rs
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot fa08; rs; rm -f $ST/bind-next-boot; newboot fa09; rm -f $W/stub-calls; rs
 check "failure branch on a read-only card: remounted rw for the rename and the log, then back to read-only" 'grep -q "remount,rw /card" $W/stub-calls && grep -q "remount,ro /card" $W/stub-calls && [ -f $W/ra/card/wcp-test.failed ]'
-rm -rf $ST; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot fa06; : > $W/no-mount; rs NOREBOOT=1; rm -f $W/no-mount
+rm -rf $ST; rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot fa06; : > $W/no-mount; rs; rm -f $W/no-mount
 check "no RAM disk in boot 1: diag and state on the card too; wcpbind not run (it would make /tmp/wcp)" 'grep -q "RAM disk could not be mounted" $W/ra/card/wcp-result.txt && grep -q "^-- diag (no RAM disk): " $W/ra/card/wcp-result.txt && grep -q "^== no RAM disk$" $W/ra/card/wcp-boot-trace.txt && grep -q "^wcpbind status: not run (no RAM disk of ours at /tmp/wcp)$" $W/ra/card/wcp-result.txt && [ "$(ls -A $W/ra/tmp)" = wcp-watch ]'
 rm -rf $ST; rm -f $W/ra/card/*
-rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot g1; mem $W/ra 50000 30000; rm -f $W/mount-calls; rs NOREBOOT=1
+rm -f $W/ra/card/*; echo pw > $W/ra/card/wcp-test; newboot g1; mem $W/ra 50000 30000; rm -f $W/mount-calls; rs
 check "boot 1 with too little free RAM: not armed, no RAM disk, both numbers on the card, trigger -> wcp-test.failed" '[ -f $W/ra/card/wcp-test.failed ] && [ ! -e $ST/bind-next-boot ] && grep -q "too little free RAM: 80000 KiB (MemFree + Cached), needed 90112 KiB" $W/ra/card/wcp-result.txt && [ ! -f $W/mount-calls ] && [ "$(ls -A $W/ra/tmp)" = wcp-watch ] && ! grep -qE "reboot|insmod" $W/stub-calls'
 mem $W/ra 600000 100000
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot g2; rs NOREBOOT=1; newboot g3; rs WPOLLS=0; rm -f $W/stub-calls; mem $W/ra 50000 30000; rsc
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot g2; rs; newboot g3; rs WPOLLS=0; rm -f $W/stub-calls; mem $W/ra 50000 30000; rsc
 check "test boot, RAM short by the time run.sh unpacks: logged with the number, nothing unpacked, nothing loaded or started" 'grep -q "free RAM before unpacking: 80000 KiB" $W/ra/card/wcp-result.txt && grep -q "programs NOT unpacked: too little free RAM" $W/ra/card/wcp-result.txt && grep -q "== DONE" $W/ra/card/wcp-result.txt && nothing'
-rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot g4; rm $W/ra/proc/meminfo; rs NOREBOOT=1
+rm -f $W/ra/card/*; rm -rf $ST; echo pw > $W/ra/card/wcp-test; newboot g4; rm $W/ra/proc/meminfo; rs
 check "free RAM unreadable (no /proc/meminfo): counts as too little, nothing started" '[ -f $W/ra/card/wcp-test.failed ] && grep -q "too little free RAM: 0 KiB" $W/ra/card/wcp-result.txt && [ "$(ls -A $W/ra/tmp)" = wcp-watch ]'
 mem $W/ra 600000 100000
 tboot
@@ -521,10 +549,10 @@ elif anysel wifi ssh nodongle length standby; then
     mkdir -p $W/realbin; xz -dc $W/ra/opt/wcp/programs.tar.xz | tar -xf - -C $W/realbin   # (the files; the section checks the unpacking)
 fi
 
-rs2() { env -i PATH=$W/stubs2:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 MINUP=0 RBWAIT=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
+rs2() { env -i PATH=$W/stubs2:$BBPATH R=$W/ra STEP=0 ROUNDS=0 WPOLLS=1 WSTEP=0 "$@" $SH $W/ra/opt/wcp/run.sh; }
 testboot() { # $1 = trigger file text; boot 1 arms, boot 2 runs the test
     rm -rf $ST; rm -f $W/ra/card/* $W/wcpd-calls; printf '%s\n' "$1" > $W/ra/card/wcp-test
-    newboot c1; rs2 NOREBOOT=1; newboot c2; rs2
+    newboot c1; rs2; newboot c2; rs2
 }
 # wcpd stand-ins: TERM ends it (as wcpd's clean stop does) or is ignored; --hci-down and --power-watch (run.sh's
 # standby watcher, copying $W/power-in into the power file) as the real one is called
@@ -532,10 +560,10 @@ testboot() { # $1 = trigger file text; boot 1 arms, boot 2 runs the test
 # module/firmware file or a script that does nothing
 mkdir -p $W/ra/xsrc
 for f in $(ls $W/realbin); do
-    case "$f" in MANIFEST.sha256) ;; *.ko|*.bin) : > $W/ra/xsrc/$f ;; *) printf '#!%s sh\nexit 0\n' "$PWD/$BBX" > $W/ra/xsrc/$f ;; esac
+    case "$f" in MANIFEST.sha256) ;; *.ko|*.bin) : > $W/ra/xsrc/$f ;; *) printf '#!%s sh\nexit 0\n' "$PWD/$OBBX" > $W/ra/xsrc/$f ;; esac
 done
 mkw() { # $1 = obey|ignore (TERM)
-    { printf '#!%s sh\n' "$PWD/$BBX"
+    { printf '#!%s sh\n' "$PWD/$OBBX"
       printf '[ "$1" = --mfi-test ] && exit 0\n'
       printf '[ "$1" = --hci-down ] && { echo "hci-down $2" >> %s/wcpd-calls; echo "$2 down"; exit 0; }\n' "$W"
       printf 'if [ "$1" = --power-watch ]; then echo "watch $2 $3" >> %s/wcpd-calls; trap "exit 0" TERM; while :; do [ -f %s/power-in ] && echo "state=$(cat %s/power-in)" > "$2"; sleep 0.2; done; fi\n' "$W" "$W" "$W"
@@ -553,7 +581,7 @@ wifi_setup() {
     echo "... WCPDEV-WRAPPER-1 /tmp/wcp/stock/libCarPlayPlatformDevice.so ..." > $W/ra/opt/lib/libCarPlayPlatformDevice.so
     mkdir -p $W/ra/xsrc
     for f in $(ls $W/realbin); do
-        case "$f" in MANIFEST.sha256) ;; *.ko|*.bin) : > $W/ra/xsrc/$f ;; *) printf '#!%s sh\nexit 0\n' "$PWD/$BBX" > $W/ra/xsrc/$f ;; esac
+        case "$f" in MANIFEST.sha256) ;; *.ko|*.bin) : > $W/ra/xsrc/$f ;; *) printf '#!%s sh\nexit 0\n' "$PWD/$OBBX" > $W/ra/xsrc/$f ;; esac
     done
 }
 if sec wifi; then
@@ -595,7 +623,7 @@ tb() { # $1 = trigger text; then extra settings for the test boot. Card files ar
     if [ -n "${BGJ:-}" ]; then
         ( i=0; until grep -q "^watch " $W/wcpd-calls 2>/dev/null || [ $i -ge 300 ]; do sleep 0.2; i=$((i+1)); done; eval "$BGJ" ) &
     fi
-    newboot c1; rs2 NOREBOOT=1; newboot c2; rs2 "$@"
+    newboot c1; rs2; newboot c2; rs2 "$@"
     [ -n "${BGJ:-}" ] && wait; BGJ=
 }
 left() { pgrep -f "$W/ra/(opt/wcp|tmp/wcp/bin)/(wcpd|dropbearmulti|hostapd|busybox)" >/dev/null; }
@@ -606,10 +634,10 @@ AK=$W/ra/pss2/wcp/ssh/authorized_keys
 # it is started; TERM ends it)
 ssh_setup() {
     mkw obey
-    printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" > $W/ra/xsrc/hostapd
+    printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$OBBX" "$W" > $W/ra/xsrc/hostapd
     cp $W/ra/opt/wcp/busybox $W/bb-real 2>/dev/null
-    printf '#!%s sh\ncase "$1" in ifconfig|route) echo "$*" >> %s/net-calls ;; udhcpd) echo "udhcpd" >> %s/net-calls; trap "exit 0" TERM; while :; do sleep 1; done ;; *) exec %s "$@" ;; esac\n' "$PWD/$BBX" "$W" "$W" "$PWD/$BBX" > $W/ra/opt/wcp/busybox
-    printf '#!%s sh\nif [ "$1" = dropbearkey ]; then echo "key $*" >> %s/db-calls; case "$2" in -t) echo HOSTKEY > "$5" ;; -y) echo "Public key portion is:"; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST root@radio"; echo "Fingerprint: SHA256:testfingerprint" ;; esac; exit 0; fi\necho "dropbear $*" >> %s/db-calls\ntrap "echo dbterm >> %s/db-calls; exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$BBX" "$W" "$W" "$W" > $W/ra/xsrc/dropbearmulti
+    printf '#!%s sh\ncase "$1" in ifconfig|route) echo "$*" >> %s/net-calls ;; udhcpd) echo "udhcpd" >> %s/net-calls; trap "exit 0" TERM; while :; do sleep 1; done ;; *) exec %s "$@" ;; esac\n' "$PWD/$OBBX" "$W" "$W" "$PWD/$OBBX" > $W/ra/opt/wcp/busybox
+    printf '#!%s sh\nif [ "$1" = dropbearkey ]; then echo "key $*" >> %s/db-calls; case "$2" in -t) echo HOSTKEY > "$5" ;; -y) echo "Public key portion is:"; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST root@radio"; echo "Fingerprint: SHA256:testfingerprint" ;; esac; exit 0; fi\necho "dropbear $*" >> %s/db-calls\ntrap "echo dbterm >> %s/db-calls; exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$OBBX" "$W" "$W" "$W" > $W/ra/xsrc/dropbearmulti
     chmod +x $W/ra/opt/wcp/busybox; repack $W/ra
     mkdir -p $W/ra/sys/class/net/wlan0
 }
@@ -662,6 +690,7 @@ check "no dongle: load log started, stopped with TERM after the end, summary cop
 check "no dongle: wcp-load.txt is on the card already during the rounds, not only at the end" 'grep -q "^stand-in load log$" $W/load-mid.txt && ! grep -q summary-stand-in $W/load-mid.txt'
 check "fewer card writes: run.sh's log in RAM, on the card after the first round (about 30 s on the radio), every 2nd round (60 s) and at the end, not line by line" '[ -s $W/ra/tmp/wcp/result.log ] && grep -q "nothing to pair" $W/res-mid.txt && ! grep -q "end of the test" $W/res-mid.txt && cmp -s $W/ra/tmp/wcp/result.log $R1'
 check "fewer card writes: a whole no-dongle test boot (8 rounds) syncs $(grep -c "" $W/sync-calls) times (status notes, history windows, copies at rounds 4 and 8 and the end), not once per line (about 100 lines logged)" '[ "$(grep -c "" $W/sync-calls)" -le 40 ] && [ "$(grep -c "" $R1)" -ge 60 ]'
+check "W005 logging: wait for wlan0/hci0 and the kernel log tail after the modules, card copy times, two thread tables (wcp-threads.txt), status note: no dongle" 'grep -q "^== waited [0-9]* s for wlan0 and hci0: wlan0 no, hci0 no$" $R1 && grep -q "^== kernel log, last 40 lines after loading the modules$" $R1 && grep -qE "^\(card copy at up=[0-9]+: [0-9]+ ms\)$" $R1 && [ "$(grep -c "^== the main loop.s start, uptime \|^== the end of the test, uptime " $W/ra/card/wcp-threads.txt)" = 2 ] && grep -q "no dongle seen (no wlan0, no hci0)" $W/ra/card/wcp-status.txt'
 fi
 lenrun() { # $1 = wcp-minutes.txt text or "-" for none; $2 = uptime the radio jumps to 3 s into the test
     rm -f $W/load-calls $W/ra/card/wcp-minutes.txt; [ "$1" = - ] || printf '%s\n' "$1" > $W/ra/card/wcp-minutes.txt
@@ -825,7 +854,7 @@ check "remove, mv fails: launch.sh unchanged, our files kept (the line still fin
 
 echo "== WCPPHONES: the pwr_agent line itself (paths moved into the test root; pwr_agent is a stand-in)"
 newroot $W/g ""; ip $W/g; mkdir -p $W/g/run
-printf '#!%s sh\necho "args=$* preload=$LD_PRELOAD" >> %s/pwr-calls\nsleep 3\n' "$PWD/$BBX" "$W" > $W/g/run/pwr_agent; chmod +x $W/g/run/pwr_agent
+printf '#!%s sh\necho "args=$* preload=$LD_PRELOAD" >> %s/pwr-calls\nsleep 3\n' "$PWD/$OBBX" "$W" > $W/g/run/pwr_agent; chmod +x $W/g/run/pwr_agent
 grep '/opt/wcpui/.*pwr_agent' $W/g/opt/launch.sh | sed "s#/pss2/#$W/g/pss2/#g; s#/opt/wcpui/#$W/g/opt/wcpui/#g; s#/proc/#$W/g/proc/#g" > $W/gate.sh
 check "the line is one line" '[ "$(grep -c "" $W/gate.sh)" = 1 ]'
 gate() { rm -f $W/pwr-calls; t0=$(date +%s); (cd $W/g/run && env -i PATH=$BBPATH "$@" $SH $W/gate.sh); t1=$(date +%s); sleep 1; }
