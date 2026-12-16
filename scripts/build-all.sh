@@ -272,4 +272,6 @@ if [ $# -gt 0 ]; then
 else
     stage_sources; stage_sysroot; stage_radio; stage_kernel; stage_driver; stage_userland; stage_dropbear; stage_wcpd
     stage_codecs; stage_wcpd_audio; stage_radioparts; stage_wcpui; stage_package
+    # everything was just built from the current sources: scripts/quick-build.sh may reuse it from now on
+    "$ROOT/scripts/quick-build.sh" --adopt all --status || true
 fi

@@ -13,7 +13,7 @@ from guest import Guest  # noqa: E402
 B = '/opt/dbg/busybox'   # the emulator layer's full busybox (tail, base64, head); not part of any package
 CARD = '/mnt/sdcard'
 FOLLOW = [   # (name in <out>/live, file in the radio)
-    ('wcp-result.txt', f'{CARD}/wcp-result.txt'),
+    ('wcp-result.txt', '/tmp/wcp/result.log'),   # run.sh's log in RAM (since W004 the card copy lags up to 2 min)
     ('wcp-wifi-password.txt', f'{CARD}/wcp-wifi-password.txt'),
     ('wcpd.log', '/tmp/wcp/wcpd.log'),
     ('hostapd.log', '/tmp/wcp/hostapd.log'),
@@ -58,7 +58,7 @@ HELP = """iPhone: 1. Settings > General > CarPlay > Available Cars (or Settings 
  3. Optional: join Wi-Fi RCD330-TEST by hand (password above). With --airplay appletv, Screen Mirroring
     may list "RCD330 AIR"; tapping it logs real AirPlay requests (it will not mirror).
  4. Afterwards forget "RCD330 AIR" and the RCD330-TEST Wi-Fi on the iPhone.
-Ctrl-C: stop and copy the logs to build/desk-test/ (the test ends by itself after 20 min)."""
+Ctrl-C: stop and copy the logs to build/desk-test/ (the test ends by itself after 5 min, or wcp-minutes.txt)."""
 
 
 class Monitor:

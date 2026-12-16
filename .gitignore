@@ -11,3 +11,6 @@ flash/*
 
 # Local notes for Claude Code (private working notes, never published)
 CLAUDE.local.md
+__pycache__/
+*.pyc
+*.local.md

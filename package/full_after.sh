@@ -16,7 +16,8 @@
 #       again on any failure,
 #    e. only then: WCPTEST8's install steps, word for word (every file checked against the manifest once more, then
 #       the two launch.sh lines; build_full.py puts them in below). VERIFIED is set only by those steps.
-#    Then the version mark: 5614-WCPF when installed, plain 5614 otherwise.
+#    Then the version mark: 5614-W<build number> when installed (e.g. 5614-W004; the number goes up with every new
+#    WCPFULL build), plain 5614 otherwise.
 #    If anything in a-d fails (no package found, too little room, a damaged file), nothing of ours stays in /opt and
 #    launch.sh stays the update file's own: the radio is a plain 5614 and System information shows 5614.
 # The updater has already put the update file's own /opt/launch.sh in place (so our lines are added to that one) and,
@@ -46,6 +47,7 @@ echo "WCPFULL: the radio's after_app_update.sh ended with status $ST"
 # programs and libraries to /sysupdate/backup on this same file system before it unpacks anything (about 15 MiB
 # counted in the emulator's root, plus about 2.7 MiB if the radio's libQtCore is a real file there; the radio's own
 # /lib is not known), and writes the coding and its flags after this script. The rest is slack for what is not known.
+BUILD=@BUILD@
 PAYLOAD_KB=@PAYLOAD_KB@
 MARGIN_KB=24576
 BB_SHA=@BUSYBOX_SHA256@
@@ -87,6 +89,7 @@ for p in "$M/$PN" "$M"/*/"$PN" "$M"/std_plus_pss-6.5inch*.tar "$M"/*/std_plus_ps
 done
 [ -n "$PKG" ] || { WHY="no package with our files found under /sysupdate/mntPoint (or its busybox is damaged)"; rm -rf "$T"; }
 [ -z "$PKG" ] || say "package $PKG"
+say "WCPFULL build W$BUILD (version mark 5614-W$BUILD when installed)"
 
 # The "== system" part of the note (see the top). Read-only. With our checked busybox each command runs under its
 # "timeout" (3 s, KILL); without it (no package found) only the parts the shell reads itself are collected. The whole
@@ -94,6 +97,18 @@ done
 lim() { "$TBB" timeout -s KILL 3 "$@" 2>&1; }
 show() { [ -r "$1" ] && { echo "-- $1"; while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "${l%"$CR"}"; done < "$1"; }; }
 one() { l=; [ -r "$1" ] && read -r l < "$1" 2>/dev/null; printf '%s' "$l"; }
+# What run.sh kept in /opt/wcp/state since the install (one-boot marker, the last watcher's boot id, the history of
+# every boot: starts, cards seen, arming, bind, tests). Read with the shell alone (no command that could hang), before
+# step b removes the old /opt/wcp. At most 12 KiB of the history (run.sh keeps it at about 8).
+state() {
+    echo "-- /opt/wcp/state (run.sh's history since the last install; removed with the old /opt/wcp below)"
+    [ -d ${R}/opt/wcp/state ] || { echo "(no /opt/wcp/state)"; return 0; }
+    for f in ${R}/opt/wcp/state/*; do
+        [ -f "$f" ] || continue
+        echo "- ${f##*/}:"
+        n=0; while IFS= read -r l || [ -n "$l" ]; do n=$((n+${#l}+1)); [ $n -le 12288 ] || { echo "(cut)"; break; }; printf '%s\n' "$l"; done < "$f"
+    done
+}
 sysreport() {
     read u _r < ${R}/proc/uptime
     echo "uptime: script start $UP0 s, after the radio's own script (status $ST) $UP1 s, report $u s"
@@ -111,6 +126,12 @@ sysreport() {
         done
         echo "$o"
     done
+    # our one-boot marker and its folder (16 Dec 2026: the first car test's boot 2 did not bind; update mode never
+    # runs launch.sh, so this is what the earlier boots left). Read only; nothing here deletes it.
+    echo "-- /pss2 (the one-boot marker's place until the watch build)"
+    lim "$TBB" ls -la ${R}/pss2 ${R}/pss2/wcp | "$TBB" head -n 40
+    if [ -e ${R}/pss2/wcp/bind-next-boot ]; then echo "marker: [$(one ${R}/pss2/wcp/bind-next-boot)]"; else echo "marker: none"; fi
+    state
     echo "-- du -sk"
     for d in /sysupdate/system /sysupdate/backup; do [ -e ${R}$d ] && echo "$(lim "$TBB" du -sk ${R}$d | "$TBB" tail -n 1)" || echo "$d: not there"; done
     for f in /opt/stdplus.ini /pss1/stdplus.ini; do
@@ -135,7 +156,8 @@ sysreport() {
         echo "$o"
     done
     for b in /bin/busybox /sbin/busybox /usr/bin/busybox; do
-        [ -x ${R}$b ] && [ ! -L ${R}$b ] && { echo "$b --list: $(lim ${R}$b --list < /dev/null | "$TBB" head -c 3000 | "$TBB" tr '\n' ' ')"; break; }
+        [ -x ${R}$b ] && [ ! -L ${R}$b ] && { echo "$b version: $(lim ${R}$b < /dev/null 2>/dev/null | "$TBB" head -n 1 | "$TBB" head -c 200)"
+                                               echo "$b --list: $(lim ${R}$b --list < /dev/null | "$TBB" head -c 3000 | "$TBB" tr '\n' ' ')"; break; }
     done
     echo "-- devices (names and types only; nothing is opened)"
     lim "$TBB" ls -ld ${R}/dev/i2c-2 ${R}/dev/ttymxc4 ${R}/dev/ptmx ${R}/dev/pts ${R}/dev/ptyp* ${R}/dev/ttyp* ${R}/dev/mtd* ${R}/dev/ubi* | "$TBB" head -c 6000
@@ -162,7 +184,8 @@ else
     # no busybox of ours: only what the shell reads by itself (no command that could hang)
     SYS="uptime: script start $UP0 s, after the radio's own script (status $ST) $UP1 s
 (no checked busybox: short report)
-$(for f in version cmdline meminfo mtd mounts; do show ${R}/proc/$f; done 2>&1)"
+$(for f in version cmdline meminfo mtd mounts; do show ${R}/proc/$f; done 2>&1)
+$(state 2>&1)"
 fi
 note() { # the note on the stick (best effort: a read-only or full stick changes nothing)
     read UP2 _r < ${R}/proc/uptime
@@ -231,18 +254,19 @@ elif [ ! -e "$WD" ]; then
     wcp_steps > /dev/null 2>&1
 fi
 if [ -n "$VERIFIED" ]; then
-    say "installed: /opt/wcp and the two launch.sh lines; version mark 5614-WCPF"
+    say "installed: /opt/wcp and the two launch.sh lines; version mark 5614-W$BUILD"
 else
     [ -n "$WHY" ] || WHY="the install steps did not confirm the files"
     say "NOT installed: $WHY. The radio stays a plain 5614 (version mark 5614, launch.sh the update file's own)."
 fi
 note
-# Version mark (System information): CUSTM_PQ/MQB 5614 -> 5614-WCPF (plain 5614 if our files are not installed, see
+# Version mark (System information): CUSTM_PQ/MQB 5614 or any earlier mark of ours (5614-WCPT/WCP8/WCPF, 5614-W<nnn>)
+# -> 5614-W<this build> (plain 5614 if our files are not installed, see
 # VERIFIED above; pwr_agent reads them into 10-byte fields, so 9 characters at most), and AP_VER back from the
 # package's 7.4.0.4 (a different version, so the updater's menu accepts the package) to the radio's 7.4.0.3. Only
 # those three lines change; the file's line endings are kept. /pss1/stdplus.ini is only there if the updater could
 # not delete it; then it is the one the radio keeps, and it gets the same mark.
-V=5614-WCPF; [ -n "$VERIFIED" ] || V=5614
+V=5614-W$BUILD; [ -n "$VERIFIED" ] || V=5614
 for P in ${R}/opt/stdplus.ini ${R}/pss1/stdplus.ini; do
     [ -f $P ] && grep -q '^CUSTM_PQ=5614' $P || continue
     grep -qE "^CUSTM_PQ=$V$CR?\$" $P && ! grep -q '^AP_VER=7\.4\.0\.4' $P && continue
@@ -251,8 +275,8 @@ for P in ${R}/opt/stdplus.ini ${R}/pss1/stdplus.ini; do
     while IFS= read -r l || [ -n "$l" ]; do
         e=; case "$l" in *"$CR") e=$CR; l=${l%"$CR"} ;; esac    # keep the file's line endings (\r\n or \n)
         case "$l" in
-            CUSTM_PQ=5614|CUSTM_PQ=5614-WCPT|CUSTM_PQ=5614-WCP8|CUSTM_PQ=5614-WCPF) l=CUSTM_PQ=$V ;;
-            CUSTM_MQB=5614|CUSTM_MQB=5614-WCPT|CUSTM_MQB=5614-WCP8|CUSTM_MQB=5614-WCPF) l=CUSTM_MQB=$V ;;
+            CUSTM_PQ=5614|CUSTM_PQ=5614-W*) l=CUSTM_PQ=$V ;;
+            CUSTM_MQB=5614|CUSTM_MQB=5614-W*) l=CUSTM_MQB=$V ;;
             AP_VER=7.4.0.4) l=AP_VER=7.4.0.3 ;;
         esac
         printf '%s%s\n' "$l" "$e"

@@ -2,7 +2,9 @@
 # WCPTEST8: adds two lines to the end of the radio's own launch.sh and marks the version as 5614-WCP8.
 # Nothing else changes. Also fixes up a radio that has WCPTEST7 installed (its line is replaced).
 # Both lines are backgrounded (&), so launch.sh never waits for them, and both do nothing unless our files
-# are there; the first one also needs the one-boot marker that only run.sh writes (docs/WCPTEST8-STEPS.md).
+# are there. The first one names the one-boot marker's old place (/pss2/wcp/bind-next-boot); since the "watch" build
+# (16 Dec 2026) nothing writes that file, so it is false: run.sh (second line) consumes the marker in /opt/wcp/state
+# and calls boot.sh itself. Both lines stay byte for byte as they were, so WCPREMOVE finds and removes them unchanged.
 # Only if every file of the package arrived whole (checked first, below); otherwise no line of ours stays in
 # launch.sh and the version mark is plain 5614.
 # R is only used to test this script off the radio.
@@ -31,6 +33,8 @@ if [ -f $MAN ] && [ "$(sha $MAN)" = "$MAN_SHA" ] && [ "$(grep -c '' $MAN)" = "$M
     done < $MAN
     [ -z "$bad" ] && [ "$n" = "$MAN_LINES" ] && VERIFIED=1
 fi
+# run.sh's state folder (one-boot marker, history): made now, while the updater has the root file system writable
+[ -n "$VERIFIED" ] && mkdir -p ${R}/opt/wcp/state
 if [ -f $F ]; then
     # The radio's own launch.sh: the current one without any line of ours (WCPTEST7 or WCPTEST8). If the copy
     # saved at an earlier install is the same text, take that copy, byte for byte (WCPTEST7 also added an

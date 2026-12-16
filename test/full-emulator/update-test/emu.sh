@@ -37,10 +37,14 @@
 #                                  named /dev/mmcblk0p1) and a reboot that only reports (CARDTEST lines): the first
 #                                  boot of a wireless card test, up to its restart.
 #   UT_CARDTEST=2 emu.sh layer installed --native   the same for the test boot (boot 2): card with wcp-test.armed,
-#                                  wcp-ssh-key.pub, wcp-standby.txt (UT_STANDBY s), and the one-boot marker in /pss2/wcp.
+#                                  wcp-ssh-key.pub, wcp-standby.txt (UT_STANDBY s), and the one-boot marker in
+#                                  /opt/wcp/state (watch build, 16 Dec 2026; UT_HISTORY=<file>: boot 1's history.txt).
+#   UT_CARDTEST=1 UT_CARDEMPTY=1 ...  boot 1 with a card that holds no trigger (put wcp-test there later, e.g. over
+#                                  boot.sh --cmd-sock: the watcher finds it within 10 s at any uptime)
 #   UT_CARDTEST=2 UT_CARDDIR=/native-cache/<dir> ...  boot 2 with exactly the card files in that folder of the native
 #                                  cache (scripts/desk-test.sh); UT_CARDKB=<KiB> card size (default 2048);
 #                                  UT_STATE=<file> another state file of the native cache than update-state.tar
+#                                  UT_CARDMOUNT=shim: our RAM disk's mount is left to the emulator's shim (not mounted)
 #   emu.sh run [--stick] --native  RCD330_MEM=1536 scripts/native-console/boot.sh [--usb <native cache>/update-stick.img]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -204,8 +208,10 @@ layer)
                 # of the default test card (no fixed password line, no test key), plus the one-boot marker
                 [ -f "$UT_CARDDIR/wcp-test.armed" ] || { echo "UT_CARDDIR: no wcp-test.armed in $UT_CARDDIR" >&2; exit 1; }
                 for f in "$UT_CARDDIR"/*; do mcopy -i "$O/layer/test/card.img" "$f" ::/; done
-                mkdir -p "$O/layer/pss2/wcp"; echo "emulator-previous-boot" > "$O/layer/pss2/wcp/bind-next-boot"
+                mkdir -p "$O/layer/opt/wcp/state"; echo "emulator-previous-boot" > "$O/layer/opt/wcp/state/bind-next-boot"
                 echo "card from $UT_CARDDIR: $(mdir -i "$O/layer/test/card.img" -b ::/ | tr '\n' ' ')"
+            elif [ "$UT_CARDTEST" = 1 ] && [ "${UT_CARDEMPTY:-0}" = 1 ]; then   # boot 1, card without a trigger (put
+                echo "emulator card, no trigger" > "$O/readme.txt"; mcopy -i "$O/layer/test/card.img" "$O/readme.txt" ::/   # one later, by hand)
             elif [ "$UT_CARDTEST" = 1 ]; then   # boot 1: wcp-test
                 echo "emulator card test" > "$O/wcp-test"; mcopy -i "$O/layer/test/card.img" "$O/wcp-test" ::/wcp-test
             else   # boot 2 (the test boot): what boot 1 leaves (wcp-test.armed, the marker with another boot's id), plus
@@ -214,19 +220,23 @@ layer)
                 echo "${UT_STANDBY:-20}" > "$O/wcp-standby.txt"
                 echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAjY+kEWfS6uAR3sBJKIXGkX5ZNIvEzngqc4sJm//rFG emulator-test" > "$O/wcp-ssh-key.pub"
                 mcopy -i "$O/layer/test/card.img" "$O/wcp-test.armed" "$O/wcp-standby.txt" "$O/wcp-ssh-key.pub" ::/
-                mkdir -p "$O/layer/pss2/wcp"; echo "emulator-previous-boot" > "$O/layer/pss2/wcp/bind-next-boot"
+                mkdir -p "$O/layer/opt/wcp/state"; echo "emulator-previous-boot" > "$O/layer/opt/wcp/state/bind-next-boot"
             fi
+            # boot 2 carries boot 1's history (UT_HISTORY=<file>: run.sh's history.txt as boot 1 left it)
+            [ "$UT_CARDTEST" != 2 ] || [ -z "${UT_HISTORY:-}" ] || install -m 644 "$UT_HISTORY" "$O/layer/opt/wcp/state/history.txt"
             install -m 755 "$HERE/cardtest-card.sh" "$O/layer/test/card.sh"
             # The emulator's own /bin/mount (a shim of upstream's init) silently ignores every mount under /tmp (exit
             # 0, nothing mounted). The wireless scripts mount their RAM disk at /tmp/wcp and, rightly, run nothing
             # when it is not in /proc/mounts (seen natively, 15 Dec 2026: trigger -> wcp-test.failed). For the card
             # test only that one mount is passed to the real mount; everything else goes to the shim as before.
+            # UT_CARDMOUNT=shim: leave the shim as it is (our RAM disk is then never mounted: the failure path of
+            # the card test, as on a radio whose mount does nothing)
             [ -f "$C/stage/bin/mount" ] && head -n 1 "$C/stage/bin/mount" | grep -q '^#!/bin/sh' || { echo "no shell shim at $C/stage/bin/mount" >&2; exit 1; }
             mkdir -p "$O/layer/bin"
-            { printf '#!/bin/sh\n# EMULATOR ONLY (emu.sh UT_CARDTEST): the RAM disk of the wireless card test is really mounted\n'
+            [ "${UT_CARDMOUNT:-}" = shim ] || { printf '#!/bin/sh\n# EMULATOR ONLY (emu.sh UT_CARDTEST): the RAM disk of the wireless card test is really mounted\n'
               printf 'case " $* " in *" -t tmpfs "*" /tmp/wcp ") exec /bin/busybox mount "$@" ;; esac\n'
               tail -n +2 "$C/stage/bin/mount"; } > "$O/layer/bin/mount"
-            chmod 755 "$O/layer/bin/mount"
+            [ "${UT_CARDMOUNT:-}" = shim ] || chmod 755 "$O/layer/bin/mount"
             mkdir -p "$O/layer/sbin"
             install -m 755 "$HERE/cardtest-reboot.sh" "$O/layer/sbin/reboot"
             install -m 755 "$HERE/cardtest-reboot.sh" "$O/layer/test/bin/reboot"

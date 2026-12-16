@@ -8,6 +8,7 @@ A second round (same day) looked at option B in detail and at what the radio doe
 CarPlay. It is in §8 and corrects parts of §1, §3 and §4; read §8 first.
 
 The implementation plan for option B (the "Alps route") is [alps-route-plan.md](alps-route-plan.md).
+Findings from a community analysis of the module firmware (Dec 2026) are in [alps-route-plan.md §11](alps-route-plan.md#11-findings-from-a-community-module-analysis-dec-2026).
 
 ## 0. Short answer
 

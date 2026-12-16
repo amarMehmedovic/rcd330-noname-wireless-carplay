@@ -11,7 +11,7 @@ puts it in the git-ignored `flash/` folder, with its line in `SHA256SUMS`). Do n
 ## Only for radios already on 5614: check this first
 
 > **Flash WCPFULL only if your radio's System information shows all three:**
-> - **Software: 5614** (or `5614-WCPF` from an earlier WCPFULL)
+> - **Software: 5614** (or `5614-W` and a number, or `5614-WCPF`, from an earlier WCPFULL)
 > - **Part number: 6RD035187B**
 > - **Bluetooth: C210**
 >
@@ -47,7 +47,8 @@ Your own 5614 update file, unchanged, with three small additions:
 
 - the wireless files (`/opt/wcp`);
 - two lines in the radio's start script (`/opt/launch.sh`);
-- System information shows **5614-WCPF**.
+- System information shows **5614-W004** (this build's number). **The number goes up with every new WCPFULL build**,
+  so you can always see which build is on the radio. (Builds 1–3 showed `5614-WCPF`.)
 
 Every one of the 3706 files in your update file is still in it, byte for byte and in the same order. Only two
 files change:
@@ -81,6 +82,9 @@ later update: WCPREMOVE, WCPPHONES, a reflash). Your radio's 30.7 MiB is 4 MiB m
 The programs are only unpacked when a card test starts, and **into memory (RAM), never onto the storage**:
 - The radio's own small memory disk (`/tmp`, 5 MB, shared with the radio's programs) is left alone. Our test makes
   its **own** memory disk (`/tmp/wcp`, at most 24 MiB) for the unpacked programs and the logs.
+- `wcp-boot-trace.txt` (since 16 Dec 2026): what the start-up step that loads our CarPlay part did in each test boot,
+  step by step, and why it stopped if it did. It is only ever added to, so boot 1's part is still there after boot 2.
+  Bring it back always, also when the test says `wcp-test.failed`.
 - Before that it checks the free memory. Below 88 MiB free it does nothing at all (the card's `wcp-test` becomes
   `wcp-test.failed`, `wcp-result.txt` says why). The emulator shows about 650 MiB free; your radio's real number
   will be in the logs.
@@ -112,7 +116,12 @@ warns loudly if it is not the file this project was tested with.
 ### Without the SD card the radio is stock
 
 With no card holding `wcp-test`, none of our programs load and the CarPlay plug-in wrapper is not used. Cable
-CarPlay works exactly as before. One small script looks for the card for 5 minutes after each start, then exits.
+CarPlay works exactly as before. What does run (since W004):
+- **one small script stays running** the whole time the radio is on. Every 10 s it reads the list of mounted drives and
+  checks whether an SD card holds `wcp-test` (no programs started for that, nothing written to the card);
+- **at every start it writes one line** to its own history on the radio's storage (`/opt/wcp/state/history.txt`, at
+  most 8 KiB, oldest lines dropped), and one more line when a card comes or goes. For that it makes the radio's system
+  storage **writable for a moment** (normally it is read-only while the radio runs) and read-only again right after.
 
 ## What the radio's own scripts do (unchanged, they ran in the emulator)
 
@@ -130,7 +139,7 @@ A plain stock install of your file does exactly the same.
 
 Checked in the emulator, line by line, against a plain install of your unchanged file from the same starting state.
 After the first normal start, `/pss1/stdplus.ini` was the same as after the stock install, except for the
-`5614-WCPF` mark. Your coding is carried over exactly the way a stock install carries it. The values in the
+`5614-W004` mark. Your coding is carried over exactly the way a stock install carries it. The values in the
 emulator (BT=1, CODINGS=3, RVC=1, part number, Bluetooth C210) are the emulator's, not read from your radio.
 
 The same happens with a stock install:
@@ -164,8 +173,8 @@ After WCPFULL (inferred from the version check; not tried from the menu):
   itself.
 - **No menu, no undo.** If the radio does not start its menu afterwards, neither WCPREMOVE nor another update can
   be run. Then only the UART console inside the radio helps, and a broken VIP may not be fixable even that way.
-- **The test restarts the radio once by itself** (about a minute after a start with the card). Do the test
-  parked. The radio has never been restarted this way before (normally only the updater does it). If it hangs,
+- **The test restarts the radio once by itself** (within about 20 seconds of the card with `wcp-test` going in, but
+  never earlier than 90 seconds after switching on). Do the test parked. The radio has never been restarted this way before (normally only the updater does it). If it hangs,
   switch it off and on.
 - **During the test drive** (the start after that restart) the CarPlay plug-in wrapper is active. It should pass
   cable CarPlay through unchanged, but that is untested on the car:
@@ -182,7 +191,7 @@ After WCPFULL (inferred from the version check; not tried from the menu):
   and the logs show it.
 - If the restart fails and you take the card out before the next start, that one start still uses the plug-in
   wrapper (it then behaves like stock). The start after that is fully stock.
-- At the end of the test (20 minutes) the translator ends the wireless session the normal way: it tells the radio
+- At the end of the test (5 minutes) the translator ends the wireless session the normal way: it tells the radio
   the phone has gone. If the radio still shows an odd CarPlay state, the next restart clears it.
 - If the Phones button (WCPPHONES) was installed, a WCPFULL flash resets `launch.sh`, so the button is off
   afterwards (inferred, not tested). Flash WCPPHONES again if you want it.
@@ -192,7 +201,7 @@ After WCPFULL (inferred from the version check; not tried from the menu):
 When the dongle arrives, plug it into the Mac (with Docker Desktop running) and run, in the project folder:
 
     scripts/desk-test.sh --dry-run     # shows which USB device it would use; changes nothing
-    scripts/desk-test.sh               # the test: about 2 min to start, ends by itself after 20 min, or Ctrl-C
+    scripts/desk-test.sh               # the test: about 2 min to start, ends by itself after 5 min, or Ctrl-C
 
 It passes **only** the dongle (an ID our Wi-Fi driver lists; never your USB stick, nothing else) into the emulated
 radio, which runs WCPFULL's wireless files as a card test. The screen shows a check list (driver, `wlan0`/`hci0`, Wi-Fi
@@ -236,7 +245,7 @@ If the dongle shows up as `0bda:1a2b` (a small "CD" with drivers), eject that CD
 
 ## First start WITHOUT the card (check that all is normal)
 
-- Radio plays, menus work, System information shows **5614-WCPF**. Check that your coding works (Bluetooth,
+- Radio plays, menus work, System information shows **5614-W004**. Check that your coding works (Bluetooth,
   camera if fitted).
 - If it shows plain **5614**, nothing of ours was switched on: either a wireless file arrived damaged, or the
   radio's own after-script failed. Copy the package to the stick again (check its checksum) and flash again. If the
@@ -245,9 +254,17 @@ If the dongle shows up as `0bda:1a2b` (a small "CD" with drivers), eject that CD
 - Pair the iPhone again over Bluetooth if you use the radio's phone function (the update wiped the list).
 - Plug the iPhone in by cable: **cable CarPlay must work as before**. Unplug it again.
 
-If anything is wrong here: flash WCPREMOVE (see "How to undo").
+If anything is wrong here: see "How to undo".
 
 ## The wireless test
+
+**Under investigation (16 Dec 2026, first car test):** with the SD card in, cable CarPlay sound cut out about every
+10 seconds (with a crackle), then came back; without the card it did not. The cause is not known yet: the radio's own
+handling of a card, or our script writing to it. Since this build our script remounts the card only when the radio
+has it read-only and writes to it less on the failure path. If you hear the cuts, take the card out; to help, try one
+start with the card in but **no** `wcp-test` on it (does it happen then too?). Since W004 the radio only *looks* at the
+card every 10 s while there is no `wcp-test` (it reads the list of mounted drives and checks for the file name; it
+never writes to the card then), and during a test it writes to the card about every minute instead of after every line.
 
 1. Make a small SD card (FAT32). On it, an empty file named `wcp-test`.
    - Wi-Fi password: with an empty `wcp-test`, the test makes a new random one (12 letters and digits) each run.
@@ -260,9 +277,15 @@ If anything is wrong here: flash WCPREMOVE (see "How to undo").
      CarPlay.
    - Optional: `wcp-ssh-key.pub` and `wcp-ssh-off` (see "SSH"), `wcp-standby.txt` (see "Standby").
 2. Car parked, **no cable** in the USB port. Plug the **dongle** into the USB port. Put the card in.
-3. Switch the radio on and wait. After about 1 minute it **restarts by itself** (the card's `wcp-test` becomes
-   `wcp-test.armed`). If it does not restart within 5 minutes, switch it off and on yourself.
-4. After the restart the test runs for **20 minutes** (`wcp-test.armed` becomes `wcp-test.used`).
+3. **New (watch build, W004): the card can go in at any time**, before or after switching on, also after a long
+   drive. The radio looks at the card every 10 seconds. Within about 20 seconds of finding `wcp-test` it **restarts
+   by itself** (never earlier than 90 seconds after switching on). The card's `wcp-test` becomes `wcp-test.armed`,
+   and a small file `wcp-status.txt` appears on the card at once ("found wcp-test …"). If it does not restart
+   within 5 minutes, switch it off and on yourself. It restarts only once: nothing restarts the radio again.
+4. **The test takes 5 minutes after the one restart; keep the radio on until then** (`wcp-test.armed` becomes
+   `wcp-test.used`). The first logs are on the card about 30 s after the restart, then every minute, and the summary at
+   the 5-minute end. Longer: a file `wcp-minutes.txt` on the card with a number 1–60 in its first line (minutes);
+   anything else means 5.
 5. On the iPhone: Bluetooth → pair with **RCD330 AIR**. Accept CarPlay if asked.
 6. If the radio asks "Apple CarPlay: New device detected… Connect", press **Connect** quickly (within about 30
    seconds).
@@ -271,11 +294,19 @@ If anything is wrong here: flash WCPREMOVE (see "How to undo").
    - During CarPlay, press the **APP** key once. The App-Connect screen with **Disconnect** should show your
      iPhone's name in the middle ("Connecting through Apple CarPlay" shows it too). A photo helps. If the name is
      missing or garbled, note how it looks; the session itself does not depend on it.
-9. Try a few minutes, then wait until the 20 minutes are over (or switch off; logs are saved every 30 s).
+9. Try it, then wait until the 5 minutes are over (`wcp-status.txt` then says "test ended"). If you must switch off
+   earlier, the logs up to the last minute are on the card (the load summary is then missing).
 
 If the plug-in could not be put in place, the test runs the listen test instead (the logs say why).
 
-To run again: rename `wcp-test.used` back to `wcp-test` on the card.
+To run again: rename `wcp-test.used` back to `wcp-test` on the card. Do it **after the test has ended** (5 minutes;
+`wcp-status.txt` then ends with "test ended"), on a computer, and put the card back while the radio runs: the test starts
+again at once if the radio is still in its test start (no restart), otherwise it restarts once, as above. A card that
+went back in with `wcp-test` *before* the test ended is not looked at again until it has been out (or seen without
+`wcp-test`) once; switching the radio off and on also clears that.
+
+Writes to the card are fewer now: the logs are kept in the radio's memory and copied to the card at the start, about
+30 s in, then every 60 s and at the end (before: after every line). Switching off mid-test loses at most the last minute.
 
 ### Sound: `wcp-audio.txt`
 
@@ -333,15 +364,14 @@ Further optional lines, each in the form `name=value` (only if asked):
 Every card test now also measures the radio itself, **with or without the dongle**: every 10 seconds one line with
 how busy the processor is, how much memory is free, and the 5 busiest programs. The measuring program reads the
 kernel's counters directly and sleeps in between; it costs far less than 1 % and writes only to the radio's memory
-(copied to the card every 30 s and at the end).
+(copied to the card about every minute and at the end).
 
 **A drive without the dongle** (to measure the stock radio):
 1. SD card with an empty `wcp-test`, as for the wireless test. **No dongle.**
-2. Switch on: the radio restarts by itself after about a minute (as above).
-3. After the restart the test runs **20 minutes**, even without the dongle (it used to stop at once). Use the radio
-   as usual and note roughly when you did what, for example: 5 minutes FM, 5 minutes music from a USB stick, 5
-   minutes cable CarPlay with Maps and music (stick and cable share the one USB port; the SD card stays in its
-   slot), 5 minutes idle. Cable CarPlay during this test: see "Risks".
+2. Put the card in (any time): the radio restarts by itself within about 20 s (as above).
+3. After the restart the test runs **5 minutes** (longer with `wcp-minutes.txt`, see above), even without the dongle.
+   Use the radio as usual and note roughly when you did what, for example: 1 minute FM, 2 minutes cable CarPlay with
+   Maps and music (the SD card stays in its slot), the rest idle. Cable CarPlay during this test: see "Risks".
 4. Bring back `wcp-load.txt` and `wcp-result.txt`.
 
 What is in `wcp-load.txt`:
@@ -368,7 +398,7 @@ What is in `wcp-load.txt`:
 - At the end (only if the test ended normally): `summary` lines with the lowest, average and highest `cpu` and `procs`, the
   least free memory, the highest load, the most our RAM disk and the radio's `/tmp` were ever filled
   (`summary wcpram max=…k of …k`, `summary tmp max=…k of …k`), and the 10 programs that used the processor most over the whole test.
-  If the radio was switched off before the 20 minutes were over, the summary is missing; the `load` lines up to the
+  If the radio was switched off before the test's end, the summary is missing; the `load` lines up to the
   last copy are still there.
 
 The numbers only mean something on the real radio (emulator numbers say nothing about it).
@@ -376,7 +406,7 @@ The numbers only mean something on the real radio (emulator numbers say nothing 
 ## SSH: log in to the radio during the test (optional)
 
 For the debugging rounds you can log in to the radio from your Mac over the test's Wi-Fi, instead of reading logs
-afterwards. It only runs while the card test runs (the 20 minutes), only with a key, never with a password. The
+afterwards. It only runs while the card test runs (5 minutes, or `wcp-minutes.txt`), only with a key, never with a password. The
 idea of SSH over the dongle's Wi-Fi comes from mofman's Desay mod; ours is written separately.
 
 1. **Make a key on the Mac, once** (Terminal): `ssh-keygen -t ed25519 -f ~/.ssh/rcd330`. Press Enter twice (or pick
@@ -407,7 +437,7 @@ also works mid-test: SSH stops within 30 s and open logins are closed.
 - Logged in, you are **root**: you can break the radio's software. Do not delete or edit files outside `/tmp`,
   `/opt/wcp` and `/pss2/wcp` unless we agreed on it. Never run `reboot` while driving.
 - No password login, no port forwarding (`ssh -L`/`-R` are refused), no agent or X11 forwarding, no `scp`/`sftp`.
-- At the end of the test (20 minutes, or the standby grace time below) SSH stops with everything else.
+- At the end of the test (5 minutes, or the standby grace time below) SSH stops with everything else.
 - Logs: `wcp-ssh.txt` on the card (logins, refusals).
 - Tested only off the radio so far:
   - in the emulator (the radio's own kernel and shell): key login as root with a terminal, login without the key
@@ -423,7 +453,7 @@ When the radio goes to standby (ignition off, or the power button), the translat
 session the normal way. The Wi-Fi access point, SSH and Bluetooth stay on for **120 seconds** (the grace time):
 - if the radio wakes up within that time, nothing changes;
 - after 120 s in standby they are switched off;
-- if the radio wakes up later and the 20 minutes are not over, they come back.
+- if the radio wakes up later and the test time is not over, they come back.
 
 Every change is written to `wcp-result.txt` (lines with `standby:`) and `wcp-power.txt`.
 
@@ -438,9 +468,13 @@ Every change is written to `wcp-result.txt` (lines with `standby:`) and `wcp-pow
 
 ## What to bring back (all from the SD card)
 
-- `wcp-install.txt` from the **USB stick** (after flashing; see "If the radio has too little room");
-- `wcp-result.txt`, `wcp-load.txt`, `wcp-boot.txt`, `wcp-bind.txt`, `wcp-plugin.txt`, `wcp-pairing.txt`,
-  `wcp-translate.txt`;
+- `wcp-install.txt` from the **USB stick** (after flashing; see "If the radio has too little room"). A reflash
+  now also puts the radio's own record of every test step since the last install into it (section
+  `-- /opt/wcp/state`): when the card was seen, armed, the restart, the bind, the test start and end, errors. So
+  **if a card test went wrong, a reflash of the same WCPFULL is the way to get the radio's side of the story**;
+- `wcp-status.txt` (new: a few lines per step, written first thing when the radio finds `wcp-test`), `wcp-result.txt`,
+  `wcp-boot-trace.txt`, `wcp-load.txt`, `wcp-boot.txt`, `wcp-bind.txt`, `wcp-plugin.txt`,
+  `wcp-pairing.txt`, `wcp-translate.txt`;
 - `wcp-vmf.txt` (and `wcp-vmf.txt.1` if there), `wcp-wifi.txt`, `wcp-power.txt`;
 - `wcp-ssh.txt` if you used SSH; `wcp-listen.txt` with `wcp-listen`.
 
@@ -453,7 +487,7 @@ laptop listens to the radio's own Bluetooth program while you switch Bluetooth o
 ### Speed numbers in `wcp-translate.txt` (lines with `stat`)
 
 While a wireless session runs, the translator writes one `stat` line every 2 seconds, and one `stat end` line when
-the session ends. That last one is missing if the radio was switched off or the 20 minutes ran out mid-session; the
+the session ends. That last one is missing if the radio was switched off or the test time ran out mid-session; the
 last `stat` line then has the totals in `tot=`. What to look at:
 
 - `fps_in`: pictures per second coming from the iPhone. `fps_out`: pictures per second passed to the radio. The
@@ -488,7 +522,9 @@ takes off only the button.
 ## How to undo
 
 - Take the card out (or delete `wcp-test*`): the radio is stock from the next start (our files stay, idle).
-- Flash `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar`. It removes our lines from `launch.sh` (back to your
+- WCPREMOVE is **no longer maintained** (owner's decision, 16 Dec 2026). The old one still works for the files, but
+  it does **not** put a `5614-W…` mark back to `5614` (it only knows `5614-WCPF`); harmless. What it did:
+  `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar` removes our lines from `launch.sh` (back to your
   update file's, byte for byte), puts the version mark back to **5614**, and deletes `/opt/wcp` and `/pss2/wcp`
   (with the SSH keys). It also takes off the Phones button. Everything else of the full update stays: the radio keeps
   the stock 5614 software. Tested in the emulator after WCPFULL (`launch.sh` back, `/opt/wcp` gone); the 5614-WCPF
@@ -497,7 +533,12 @@ takes off only the button.
 
 ## Checksums (SHA-256)
 
-- WCPFULL: `526716b18829482bfaa1a0e89d3c1b50031f9ed95a008c4251fa276068b012ac` (15 Dec 2026: the load log also shows how full our RAM disk and the radio's `/tmp` are,
+- WCPFULL **W004**: `840d5fcec53f4d3710aba8135c18be1136f3c940c64a07106e8aa17e2528ddc2` (16 Dec 2026, "watch" build: the card can go in at any time;
+  the one-boot marker moved to `/opt/wcp/state`; the radio keeps a history of every test step there, shown in
+  `wcp-install.txt` at the next flash; `wcp-status.txt` on the card; the test takes 5 minutes (`wcp-minutes.txt`), logs
+  on the card about 30 s in and then every minute; build number in the version mark.
+  The one before is kept as `build/packages/old/WCPFULL-before-watch.tar`).
+- `1d26e758090408b2893253071efed1bceedd64ac6b62ef623b7f1abf2c2f99ab` (16 Dec 2026, diagnostic build after the first card test: `wcp-boot-trace.txt`, the card remounted only when read-only, fewer writes to it on the failure path; otherwise as `526716b1…`, kept as `build/packages/old/WCPFULL-before-diag.tar`). `526716b1…` (15 Dec 2026: the load log also shows how full our RAM disk and the radio's `/tmp` are,
   `wcpram=`/`tmp=`; otherwise the same as `68824558…`, kept as `build/packages/old/WCPFULL-before-wcpram.tar`). `68824558…` (15 Dec 2026, after the first flash on the car: our
   programs compressed on the radio's storage (2.7 MiB instead of 7.9) and unpacked into memory for a card test; the
   system report in `wcp-install.txt`. The one before, `39fbc58e…` (too big for the radio by 1 MiB, installed nothing

@@ -185,3 +185,58 @@ flash (`/opt/wcp/programs.tar.xz`), unpacked by `run.sh` into a tmpfs of our own
   always); `run.sh`: free RAM logged before/after, **17 files unpacked and checked in 1360 ms**, RAM disk 7548 KiB
   used; load logger running as `/tmp/wcp/bin/wcpd`; no dongle → "nothing to pair". The radio's `/tmp`: still 360 KiB
   used (ours there: the mount point and the link `/tmp/run/wcp`).
+
+## Quick native run (about 5 minutes; written 16 Dec 2026, NOT run yet)
+
+For a car-iteration check of the watcher and the test boot (W004 and later) without waiting real minutes. Uses only
+knobs that have run before; the order and the timings below are expected, not seen.
+
+**What can be shortened, and what cannot.** `run.sh`'s own test variables (`STEP`, `TICK`, `ROUNDS`, `WSTEP` (10 s
+between looks at the cards), `WPOLLS`, `MINUP` (no restart before uptime 90 s), `RBWAIT` (2 s before the restart),
+`WCP_STANDBY_GRACE`, `NOREBOOT`, `R`) are for `package/rehearse.sh` only: in the emulator `run.sh` is started by the
+installed `launch.sh` line with the radio's environment, and no `emu.sh` option passes them in (none is added on
+purpose: it would be an untested path). What does work is what the shipped `run.sh` reads from the card:
+`wcp-minutes.txt` (first line 1 to 60: the test length in minutes, default 5) and `wcp-standby.txt` (`UT_STANDBY`).
+So: the trigger is on the card from power-on (found at the watcher's first look, a few seconds after `launch.sh`,
+instead of a card put in by hand minutes later as in the W004 run, which armed at uptime 375 s), the restart still
+waits for uptime 90 s (`MINUP`), and the test boot runs 1 minute instead of 5.
+
+**States (checked 16 Dec 2026, read only).** In the native cache (`$C` below): `update-state.tar` is an old
+WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = the diagnostic build's (1d26e758…), so
+**none of them holds W004**. W004's installed state is `build/phase3-runs/watch-native/installed-state.tar` (Mac side).
+The seed (only `opt/stdplus.ini` and `pss1/stdplus.ini` as a real ENTRY_CMD leaves them, coding 1/3/1; 4 KiB) is
+today `$C/update-state.before.tar`; every `emu.sh state … --state` overwrites that name, so copy it away first.
+
+    E=test/full-emulator/update-test/emu.sh; P=std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
+    C=~/rcd330-native-emu/src/rcd330-fw/build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW     # the native cache
+    G="python3 -I scripts/desk-test/guest.py --sock /tmp/rcd330-cmd.sock"                   # root shell in the radio
+    BOOT="env RCD330_MEM=1536 scripts/native-console/boot.sh --cmd-sock /tmp/rcd330-cmd.sock"
+    cp $C/update-state.tar $C/update-state.before-quick.tar                  # to put back afterwards
+    [ -f $C/seed-state.tar ] || cp $C/update-state.before.tar $C/seed-state.tar   # once; tar -tf: the two ini files only
+    # 0. a state of the package under test (~3 min; needed for every new build; the Mac's build/packages must hold
+    #    the package: scripts/quick-build.sh copies it there). For W004 itself skip this and instead:
+    #    cp build/phase3-runs/watch-native/installed-state.tar $C/update-state.tar
+    cp $C/seed-state.tar $C/update-state.tar
+    UT_OPTFS=33 $E layer flash $P --state --native; $E run --stick --native   # "TEST END" after ~2 min, then:
+    printf 'quit\n' | nc -U /tmp/mon.sock; $E state $P --state --native     # -> $C/update-state.tar
+    # 1. boot 1 (~1.5 min): wcp-test on the card from power-on: armed at the watcher's first look, restart asked
+    #    at uptime ~90 s (MINUP); "CARDTEST END" in ~/rcd330-native-emu/run/console.log, then quit
+    UT_CARDTEST=1 $E layer installed --native; $BOOT
+    #    variant, the trigger put in at ~30 s: UT_CARDTEST=1 UT_CARDEMPTY=1 $E layer installed --native; $BOOT
+    #    and at ~30 s in another terminal: $G exec 'echo quicktest1 > /mnt/sdcard/wcp-test' (found within 10 s)
+    # 2. boot 2, the test boot (~1.5 min): 1-minute test, boot 1's history carried over
+    mkdir -p $C/quick-card; echo quicktest1 > $C/quick-card/wcp-test.armed; echo 1 > $C/quick-card/wcp-minutes.txt
+    tr -d '\r' < ~/rcd330-native-emu/run/console.log | grep -a '^CARDTEST:   ' | sed 's/^CARDTEST:   //' > $C/quick-history.txt
+    UT_CARDTEST=2 UT_CARDDIR=/native-cache/quick-card UT_HISTORY=/native-cache/quick-history.txt \
+        $E layer installed --native; $BOOT
+    #    expect "test started" at uptime ~6 s and "test ended" at ~66 s; then read the card and quit:
+    $G exec 'cat /mnt/sdcard/wcp-status.txt; tail -n 30 /mnt/sdcard/wcp-result.txt'
+    # afterwards: the native cache as it was
+    cp $C/update-state.before-quick.tar $C/update-state.tar; $E layer none --native
+
+Expected time (not measured): boots 1 + 2 with their layers about 5 minutes; with step 0 about 8 minutes.
+`UT_CARDDIR`, `UT_HISTORY`, `UT_CARDEMPTY` reach the layer build through `test/full-emulator/native.sh` (forwarded as
+they are), so their paths are the container's: the native cache is `/native-cache` there.
+One emulator at a time; quit with `printf 'quit\n' | nc -U /tmp/mon.sock`. Boot 2's card holds no SSH key and no
+standby file this way (add `wcp-ssh-key.pub` / `wcp-standby.txt` to `quick-card/` to test those). The W004 run's logs
+and card copies are in `build/phase3-runs/watch-native/`.

@@ -479,3 +479,71 @@ The emulator's author plans an open-source recreation of `bt`, aimed at the newe
   (CarPlay version unknown).
 
 **Until it exists and is proven on 5614, the hook route is the smaller change.**
+
+## 11. Findings from a community module analysis (Dec 2026)
+
+A community member read out the Bluetooth module of a sister radio over its serial line and published a static
+analysis of the module firmware. We checked three things ourselves:
+- the module program in that readout is byte-identical to the one in this radio's 5614 update;
+- the recorded serial traffic is well formed;
+- its framing matches our own reading of the radio's Bluetooth program.
+
+Everything else below is the analysis's static reading, checked here only where it says so. Nothing has run on our
+radio.
+
+**Now known (was assumed or open):**
+- **The module never looks inside iAP2.** It is a plain serial service whose UUIDs the radio's program sets. The
+  radio's program publishes the accessory-side iAP2 UUID, and the module hands the raw bytes up in pieces of about
+  1 KB. This confirms the basis of §3.2 and §3.3.
+- **The module can open a serial link to the phone itself.** Its generic "connect this device with these
+  profiles" request has a serial-port branch, and the radio's program already gives the module the iPhone's own
+  iAP2 UUID as the search target. Earlier we found no way to make the radio dial (§3.1, §8). That holds for a
+  dedicated command, but this generic path was not checked then.
+  - We followed the radio's program from the HMI's "connect this phone" message to the request it sends the module.
+    No step we read removes the serial-port bit; it only drops functions that are already connected. One inner
+    function is still unread, so this is plausible, not proven. Next: a short static check, then one emulator test.
+  - If it does, `wcpd` can ask the radio to open the iAP2 link once it is ready. The early-link "hold" rule (§3.2)
+    then becomes a fallback, and the §8 question "can the radio be made to reconnect the phone" is answered.
+- **The CarPlay audio mode in the module is switched by the HMI** when CarPlay audio starts and stops. Our emulator's
+  wireless sessions show the HMI sending that message. The Bluetooth program's and the module's reaction is read in
+  code only. So the module's call routing does not depend on which Bluetooth did the
+  handshake. This firms up §3.4. Whether the CarPlay microphone physically passes through the module, and with echo
+  cancelling, is still a car check.
+- **This route sends the module nothing new.** The radio's Bluetooth program keeps talking to the module exactly as
+  stock, so the route adds no risk to the module's own flash. Pairing keys appear to be kept by the radio's program,
+  not by the module, but that is not settled.
+
+**The advertisement marker (§3.1, §10): possible, at a known cost.** The module can take a complete advertisement
+written by the host, and that could carry the wireless-CarPlay marker. But:
+- the radio's Bluetooth program cannot send that request;
+- the module rebuilds its own advertisement whenever the name or the profile set changes, so it would have to be
+  re-sent after each rebuild.
+
+That means a hook inside the Bluetooth program, which also runs calls, at about 1–2 weeks. Only worth it if the first
+car run shows iOS needs the marker. The module has no Bluetooth Low Energy support in its stack.
+
+**Not a better route: Linux Bluetooth (BlueZ) on the built-in radio.**
+- The module's normal protocol can pass single raw controller commands, but not the data channel that BlueZ needs.
+  Using it also blinds the module until a reset.
+- A test mode chosen by a pin at reset probably connects the controller straight to the serial line. It would switch
+  off everything the stock Bluetooth program does:
+  - calls, music, phone book and the pairing menu;
+  - and the controller's start-up (patches, calibration, audio setup) would be ours to redo.
+- The mode is reversible by a normal reset, but it is no replacement for the `media` hook.
+- Two programs cannot share the module's serial line. The analysis's own read-out method pauses the radio's
+  Bluetooth program for the duration.
+
+**Plan changes:**
+- Before Phase 1, add a ½–1 day check: does the radio's connect path let the serial-port bit through (static, then
+  the emulator's module model)?
+- If yes:
+  - C2 gains a "dial" step (about +1 day);
+  - the hold logic in C1 shrinks to a fallback (about −2 to −3 days);
+  - Phase 0 adds one step: ask the radio to connect the paired iPhone and watch whether an iAP link appears.
+- **Effort:** unchanged at about 3–4 weeks plus 2–4 car runs. The marker, if ever needed, is about +1–2 weeks.
+- **Confidence:** about 45–50 % (was 40–50 %). The two iOS-side unknowns in §1 are untouched by this analysis; the
+  small rise is only for the dial option.
+- **Risks (§7):**
+  - the boot-order risk shrinks if the dial works;
+  - "iOS needs the marker" now has a defined fallback;
+  - new risk, only for that fallback: a hook in the Bluetooth program puts calls in the blast radius.
