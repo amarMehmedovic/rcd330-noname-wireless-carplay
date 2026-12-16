@@ -95,7 +95,7 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 
 | Package | What it does |
 |---|---|
-| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-WCPF**. Steps, card test and risks: [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
+| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W006). Car steps on one page: [docs/CAR-STEPS.md](docs/CAR-STEPS.md); full reference and risks: [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md) |
 | **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/WCPPHONES-STEPS.md](docs/WCPPHONES-STEPS.md) |
 | **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button; the version mark goes back to 5614. The radio keeps the stock 5614 software |
 | **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
@@ -168,7 +168,7 @@ Read the [Disclaimer](#disclaimer) first.
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
    select the release → confirm. Wait until the radio has restarted by itself.
 4. System information then shows software **5614-WCPF**. Pair your phone again (the update wiped the list).
-5. Follow [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md): the SD card trigger, the dongle, and what to bring back.
+5. Follow [docs/CAR-STEPS.md](docs/CAR-STEPS.md) (one page; full reference [docs/WCPFULL-STEPS.md](docs/WCPFULL-STEPS.md)): the SD card trigger, the dongle, and what to bring back.
    `…WCPREMOVE.tar` takes our parts off again.
 
 If you try it, please report what happened (see [CONTRIBUTING.md](CONTRIBUTING.md)); every real-radio log helps.

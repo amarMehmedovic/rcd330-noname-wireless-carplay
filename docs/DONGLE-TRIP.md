@@ -1,6 +1,6 @@
 # Dongle trip: the first car test with the Wi-Fi dongle (owner checklist)
 
-One page for the first wireless try with the ALFA AWUS036EACS (RTL8821CU) dongle. Full details:
+One page for the first wireless try with the ALFA AWUS036EACS (RTL8821CU) dongle. Flashing and the basics: [CAR-STEPS.md](CAR-STEPS.md); full details:
 [WCPFULL-STEPS.md](WCPFULL-STEPS.md). Nothing here has run with a real dongle yet: this is the first time.
 
 **Which build:** flash **W006** first (System information then shows `5614-W006`). W006 is W005 without the

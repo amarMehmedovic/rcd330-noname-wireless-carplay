@@ -1,7 +1,11 @@
 # WCPFULL: install and test wireless CarPlay (the owner sheet)
 
-**Nothing in this package has run on a real radio yet. Tested only in the emulator (14–15 Dec 2026).** The wireless
-test needs the RTL8821CU Wi-Fi/Bluetooth dongle. A test **without** the dongle still measures the radio's load
+**Short version for the car: [CAR-STEPS.md](CAR-STEPS.md) (one page).** This sheet is the full reference.
+
+**What has run on the real radio (16 Dec 2026, builds W004–W006):** the install (version mark `5614-W…`), the card
+trigger at any time, the test start with the plug-in loaded before CarPlay starts, cable CarPlay through it with
+normal sound (after the two-knob restart, W006), the logs and the boot history. **Not yet:** anything with the
+dongle (Wi-Fi, Bluetooth pairing, wireless CarPlay). A test **without** the dongle still measures the radio's load
 (see "Load log").
 
 Package: `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar`. It is the **only install package** of this project
@@ -264,15 +268,11 @@ If anything is wrong here: see "How to undo".
 
 ## The wireless test
 
-**Under investigation (16 Dec 2026, first car test):** with the SD card in, cable CarPlay sound cut out about every
-10 seconds (with a crackle), then came back; without the card it did not. The cause is not known yet: the radio's own
-handling of a card, or our script writing to it. Since this build our script remounts the card only when the radio
-has it read-only and writes to it less on the failure path. If you hear the cuts, take the card out; to help, try one
-start with the card in but **no** `wcp-test` on it (does it happen then too?). In W004 our script checked the card for
-the file name every 10 s (it never wrote to it then). **Since W005 it looks at the card's files only when the card goes
-in** (and once more about 20 s later): after that it only reads the radio's own list of mounted drives (in memory),
-never the card. So if the cuts still come every 10 s with W005 and a card in, they are not from our checks. During a
-test it writes to the card about every minute instead of after every line.
+**Sound (solved, 16 Dec 2026):** with W004 and W005, cable CarPlay sound in the test start cut out every ~10 s with
+a crackle, or was gone completely (FM and touch sounds too). The cause was the radio restarting itself (our restart
+skipped the VIP, the chip that runs the amplifier). Since W006 you restart it with the two knobs, and the sound is
+normal (car-tested). Since W005 our script also looks at the card only when it goes in, and during a test writes to
+it about once a minute.
 
 1. Make a small SD card (FAT32). On it, an empty file named `wcp-test`.
    - Wi-Fi password: with an empty `wcp-test`, the test makes a new random one (12 letters and digits) each run.
