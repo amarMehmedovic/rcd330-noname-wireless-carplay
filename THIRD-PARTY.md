@@ -22,7 +22,6 @@ are built by each user from their own radio update file and must not be shared.
 |---|---|---|
 | `kernel/patches/0*.patch` | Linux 3.0.35 (boundarydevices/linux-imx6, `imx_3.0.35_4.1.0`) | GPL-2.0, as the kernel ([kernel/patches/README.md](kernel/patches/README.md)) |
 | `kernel/patches/10-rtl8821cu-for-linux-3.0.patch` | Realtek RTL8821CU driver ([axiomware/RTL8821CU_driver_v5.8.1](https://github.com/axiomware/RTL8821CU_driver_v5.8.1)) | GPL-2.0, as the driver |
-| `scripts/emulator/patches/qemu-*.patch` | QEMU (dmaniaa's fork [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330)) | GPL-2.0-or-later, as QEMU ([scripts/emulator/patches/README.md](scripts/emulator/patches/README.md)) |
 | `userland/dropbear-keydir-perms.patch`, `userland/dropbear-localoptions.h` | Dropbear SSH 2026.95 | MIT, as Dropbear |
 | `userland/*.config` | build configurations for busybox, hostapd, wpa_supplicant | configuration files for those projects |
 

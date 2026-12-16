@@ -164,7 +164,7 @@ scripts/emulator/build-native-emulator.sh                   # work folder ~/rcd3
 scripts/emulator/run-native-emulator.sh [--usb-host VID:PID] # screen on VNC 127.0.0.1:5900, console in the terminal
 ```
 
-Two QEMU fixes are applied by the build script (`scripts/emulator/patches/`): the ChipIdea USB port reports the device speed
+Two QEMU fixes of ours are in dmaniaa's qemu-rcd330 since `95c4ccd8a3` (the build script stops on an older QEMU): the ChipIdea USB port reports the device speed
 and sets the "SOF received" status bit (the radio's kernel waits for it after resetting a high-speed device), and
 the i.MX UART no longer flags a false overrun (typed or pasted console lines lost characters).
 

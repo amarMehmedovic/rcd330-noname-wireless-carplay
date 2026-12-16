@@ -79,39 +79,11 @@ open(p, 'w').write(s.replace(old, new, 1))
 EOF
 fi
 
-# 4b. Our QEMU fixes (scripts/emulator/patches/qemu-*.patch). Since qemu-rcd330 95c4ccd8a3 (dmaniaa merged them, 15 Dec 2026)
-#     both are upstream, so with a current checkout every patch is skipped; the files stay for older checkouts.
-#     Per patch: reverse dry-run passes -> already in, skip; forward dry-run passes -> apply; neither, but the
-#     marker is in the source (an older or upstream-edited version of the same fix) -> skip with a note;
-#     otherwise stop. RCD330_NO_PATCHES=1 skips them all.
-#     - qemu-chipidea-port-speed.patch (marker PSPD in hw/usb): the i.MX ChipIdea USB port reports the device speed
-#       (PORTSC[27:26]) and sets USBSTS bit 7 (SRI) each frame. Without it every device runs at full speed; with the
-#       speed alone the radio's 3.0 kernel busy-waits forever for SRI after resetting a high-speed device.
-#     - qemu-imx-uart-no-false-overrun.patch (marker "nfree - 1" in hw/char/imx_serial.c): never fill the UART's
-#       32nd FIFO slot, which QEMU marks as an overrun; typed or pasted lines arriving at once otherwise lose
-#       characters ('?' in the radio's shell).
-patch_marker_present() {   # <patch file>: the fix's marker is in the QEMU source
-    case "$(basename "$1")" in
-    qemu-chipidea-port-speed.patch) grep -rqs PSPD "$Q/hw/usb" "$Q/include/hw/usb" ;;
-    qemu-imx-uart-no-false-overrun.patch) grep -qs 'nfree - 1' "$Q/hw/char/imx_serial.c" ;;
-    *) return 1 ;;
-    esac
-}
-if [ "${RCD330_NO_PATCHES:-0}" != 1 ]; then
-    for PATCH in "$(cd "$(dirname "$0")" && pwd)"/patches/qemu-*.patch; do
-        P=$(basename "$PATCH")
-        if (cd "$Q" && patch -p1 -R -s -f --dry-run < "$PATCH" >/dev/null 2>&1); then
-            echo "QEMU patch $P: already in the source, skipped"
-        elif (cd "$Q" && patch -p1 -s -f -N --dry-run < "$PATCH" >/dev/null 2>&1); then
-            (cd "$Q" && patch -p1 -s -N < "$PATCH") || { echo "patch $P failed" >&2; exit 1; }
-            echo "QEMU patch $P: applied"
-        elif patch_marker_present "$PATCH"; then
-            echo "QEMU patch $P: neither applies nor reverts, but its fix is in the source (another version); skipped"
-        else
-            echo "QEMU patch $P: does not apply and its fix is not in the source; stopping" >&2; exit 1
-        fi
-    done
-fi
+# 4b. Two fixes we made are in dmaniaa's qemu-rcd330 since 95c4ccd8a3 (merged 15 Dec 2026; history in
+#     docs/dev/NATIVE-EMULATOR.md). Check they are in this checkout; an older QEMU would hang on high-speed USB
+#     devices (ChipIdea port speed + SRI, marker PSPD) and lose console characters (UART FIFO, marker "nfree - 1").
+grep -rqs PSPD "$Q/hw/usb" "$Q/include/hw/usb" && grep -qs 'nfree - 1' "$Q/hw/char/imx_serial.c" || {
+    echo "QEMU in $Q is older than qemu-rcd330 95c4ccd8a3 (USB-speed and console fixes missing): update it" >&2; exit 1; }
 
 # 5. Configure (VNC only, libusb for usb-host, system libfdt from Homebrew's dtc) and build.
 B=$Q/build

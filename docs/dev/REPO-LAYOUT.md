@@ -85,7 +85,6 @@ wpa_supplicant (the pretend phone in tests) and Dropbear. All static, built with
 | `emulator/build-emulator.sh`, `emulator/run-emulator.sh` | The older Docker-based emulator |
 | `emulator/native-console/` | Start the native emulator in the background and type into its console |
 | `emulator/emulator-screenshot.py`, `emulator-tap.py`, `emulator-key.py` | Screenshot, touch, and hard keys (e.g. hold Setup) for the emulated radio |
-| `emulator/patches/qemu-*.patch` | Our QEMU fixes (USB port speed, console typing; upstream now) ([README](../../scripts/emulator/patches/README.md)) |
 | `desk-test.sh`, `desk-test/` | Desk test: a real dongle on the Mac, passed into the emulated radio, with a live check list |
 
 ## `test/`

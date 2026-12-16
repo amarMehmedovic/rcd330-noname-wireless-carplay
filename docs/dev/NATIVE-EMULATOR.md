@@ -89,9 +89,10 @@ files are reset to the plain rootfs only when they are copied.
 
 ### Patches
 
-Our two QEMU fixes (`scripts/emulator/patches/qemu-*.patch`, see "USB speed" and "Typing") are upstream since qemu-rcd330
-`95c4ccd8a3`. The build script skips a patch that is already in (reverse dry-run passes, or its marker is in the source:
-`PSPD` in `hw/usb`, `nfree - 1` in `hw/char/imx_serial.c`), applies it to older checkouts, and stops otherwise.
+Our two QEMU fixes (see "USB speed" and "Typing") are in dmaniaa's qemu-rcd330 since `95c4ccd8a3` (merged 15 Dec 2026), so
+the repo no longer carries them as patch files (the last copy is in git history before the removal, and in the fork
+`amarMehmedovic/qemu-rcd330`, branch `wireless-carplay-fixes`). The build script checks their markers (`PSPD` in `hw/usb`,
+`nfree - 1` in `hw/char/imx_serial.c`) and stops on an older QEMU.
 
 One more, not to the emulator itself: QEMU's `configure` insists on a test-only Python group (setuptools,
 wheel) that Homebrew's Python does not have, and `--disable-download` forbids fetching it. The build script
@@ -163,9 +164,8 @@ reads. Filling it alone made things worse: after resetting a high-speed device t
 (`MX6_USB_HOST_HACK`, enabling HOSTDISCONDETECT) clears USBSTS bit 7 (SRI, start of frame) and busy-waits
 for it, and QEMU never set that bit, so the kernel spun forever (no `sda`, console unresponsive).
 
-`scripts/emulator/patches/qemu-chipidea-port-speed.patch` does both: speed in PORTSC[27:26] and SRI set each frame
-(write-1-to-clear), only for the ChipIdea controller. The build script applies it (skip all our patches with
-`RCD330_NO_PATCHES=1`). Seen on 13 Dec 2026: virtual stick as `new high speed USB device`, `sda` attached,
+Our fix (upstream since qemu-rcd330 `95c4ccd8a3`) does both: speed in PORTSC[27:26] and SRI set each frame
+(write-1-to-clear), only for the ChipIdea controller. Seen on 13 Dec 2026: virtual stick as `new high speed USB device`, `sda` attached,
 radio UI kept running. Not yet seen with a real device through `--usb-host`. The Docker build had neither fix before qemu `95c4ccd8a3`; with that version (once its Linux QEMU is built) it has both.
 
 14 Dec 2026, after the QEMU maintainer's review: SRI was only set while QEMU's frame timer ran, which stops when
@@ -176,17 +176,6 @@ the UART patch. Seen natively: on the old build, clearing SRI by hand with idle 
 kernel clears SRI with the async schedule on, so it never hung, but it waited longer (1588–4397 polls, now
 909–947). New build: FM page, 4 hot-plugs after 20 s idle (480 Mb/s, `sda`, shell answers), idle CPU unchanged
 (~13 %), fast-typed 85-character lines intact. Resume and suspend were not traced.
-
-(Obsolete since qemu `95c4ccd8a3`, kept for older checkouts.) **Rebuilding `~/rcd330-native-emu` with the new patch files:** take the old ones out first, or the build script
-stops with "patch … failed" (its "already applied?" check cannot see the old version):
-
-    cd ~/rcd330-native-emu/src/qemu
-    for p in qemu-chipidea-port-speed qemu-imx-uart-no-false-overrun; do
-      git -C "<this repo>" show 9242a37:scripts/emulator/patches/$p.patch | patch -p1 -R
-    done
-
-then `scripts/emulator/build-native-emulator.sh`. (`--recopy` would also work, but it deletes all of `src/`, including the
-firmware cache with any test layer, `update-state.tar` and `update-stick.img`.)
 
 ## Real USB device, bare QEMU (13 Dec 2026)
 
@@ -218,7 +207,7 @@ steps below are the manual way.
 QEMU's i.MX UART marks the character stored in the 32nd slot of its receive FIFO as an overrun. A real UART
 receives one character per bit time, so the radio drains the FIFO long before that; QEMU hands over a whole
 typed or pasted line at once, and the radio's shell showed `?` for some characters (also the "garbled digits"
-seen in the Docker runs). `scripts/emulator/patches/qemu-imx-uart-no-false-overrun.patch` never fills that slot.
+seen in the Docker runs). Our fix (upstream since `95c4ccd8a3`) never fills that slot.
 Seen on 13 Dec 2026: an 80-character line typed at full speed and a pasted line arrived intact.
 
 Saved settings: each start copies the clean VIP data flash back (`vip_dflash.bin.orig`), because a QEMU killed

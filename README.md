@@ -211,10 +211,6 @@ and its QEMU fork [dmaniaa/qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330) 
 all. Without it none of the testing here would have been possible.
 
 What this project added on top:
-- two QEMU fixes, as patches in [`scripts/emulator/patches/`](scripts/emulator/patches/README.md) and in the fork
-  [amarMehmedovic/qemu-rcd330](https://github.com/amarMehmedovic/qemu-rcd330/tree/wireless-carplay-fixes) (branch
-  `wireless-carplay-fixes`; offered upstream, under review): USB devices at high speed, and typed or pasted
-  console lines no longer losing characters;
 - a native macOS build with USB passthrough (a real USB device can be handed to the emulated radio);
 - small tools to take screenshots, tap the screen and press the radio's buttons, plus the CarPlay and update test
   kits in `test/full-emulator/`.
@@ -268,9 +264,7 @@ A folder-by-folder and file-by-file map is in [docs/dev/REPO-LAYOUT.md](docs/dev
   the wireless CarPlay mod for the Desay 187B that inspired this project. `wcpd`'s Bluetooth, iAP2 and Wi-Fi
   handover core and the `rtk-btfw` / `wcp-eject` tools are ported from its `wcp`. This repository is GPL-3.0 too.
 - **dmaniaa** — the emulator [rcd330-fw](https://github.com/dmaniaa/rcd330-fw) (MIT) and the QEMU fork
-  [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330) (QEMU, GPL-2.0). This project's two QEMU fixes are in
-  [amarMehmedovic/qemu-rcd330](https://github.com/amarMehmedovic/qemu-rcd330/tree/wireless-carplay-fixes) and offered
-  upstream (pull request under review).
+  [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330) (QEMU, GPL-2.0).
 - **lvalen91** — [carplayd](https://github.com/lvalen91/carplayd) (public domain): the iAP2 library and Bluetooth
   modules `wcpd` builds on, fetched by `scripts/build/fetch-deps.sh`, and a protocol reference throughout.
 - **Dropbear SSH** (MIT), **FFmpeg** `aac_fixed` (LGPL-2.1-or-later; statically linked into `wcpd`, exact sources
