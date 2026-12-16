@@ -4,7 +4,7 @@
 # Both lines are backgrounded (&), so launch.sh never waits for them, and both do nothing unless our files
 # are there. The first one names the one-boot marker's old place (/pss2/wcp/bind-next-boot); since the "watch" build
 # (16 Dec 2026) nothing writes that file, so it is false: run.sh (second line) consumes the marker in /opt/wcp/state
-# and calls boot.sh itself. Both lines stay byte for byte as they were, so WCPREMOVE finds and removes them unchanged.
+# and calls boot.sh itself. Both lines stay byte for byte as they were (run.sh counts them; WCPPHONES keeps them).
 # Only if every file of the package arrived whole (checked first, below); otherwise no line of ours stays in
 # launch.sh and the version mark is plain 5614.
 # R is only used to test this script off the radio.

@@ -6,7 +6,7 @@
 # when it finds an SD card with wcp-test (docs/car/WCPFULL-STEPS.md); the owner then restarts the radio (two knobs; since
 # W006 nothing of ours restarts it); in the next boot run.sh
 # deletes the marker first and only then calls this. So this script never looks at the marker itself.
-# The first launch.sh line (L1) still names the old /pss2 marker (kept byte for byte, so WCPREMOVE stays the same):
+# The first launch.sh line (L1) still names the old /pss2 marker (kept byte for byte, as installed since W004):
 # nothing writes that file any more, so L1 is false. Should an old one be left over, L1 starts this script without
 # "bind": it then only removes that old file and binds nothing.
 # Never more than 120 s after start (launch.sh runs about 10 s after start; the CarPlay programs load the plug-in a few

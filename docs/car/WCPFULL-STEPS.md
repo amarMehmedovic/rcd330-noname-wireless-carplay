@@ -51,7 +51,7 @@ Your own 5614 update file, unchanged, with three small additions:
 
 - the wireless files (`/opt/wcp`);
 - two lines in the radio's start script (`/opt/launch.sh`);
-- System information shows **5614-W006** (this build's number; older builds showed W004, W005). **The number goes up with every new WCPFULL build**,
+- System information shows **5614-W007** (this build's number; older builds showed W004, W005, W006). **The number goes up with every new WCPFULL build**,
   so you can always see which build is on the radio. (Builds 1–3 showed `5614-WCPF`.)
 
 Every one of the 3706 files in your update file is still in it, byte for byte and in the same order. Only two
@@ -65,7 +65,7 @@ files change:
      (`MANIFEST.sha256`). They are small now: two scripts, a tool box (`busybox`), the CarPlay plug-in, and **one
      compressed archive** (`programs.tar.xz`) that holds all our programs;
   3. adds the two `launch.sh` lines (only if every file arrived whole);
-  4. sets the version mark and changes the version back to 7.4.0.3.
+  4. sets the version mark and the version to 7.4.0.5 (since W007; before: back to 7.4.0.3).
 
 Our files sit in the package in a folder of their own (`wcp/`) that the radio's updater never copies. So the updater
 puts **all of the radio's own files in place first**; our files come only afterwards, from the wrapper.
@@ -81,7 +81,7 @@ designed, installed nothing of ours. The radio stayed a normal 5614.
 **What changed:** our programs are now stored **compressed** on the radio. On the radio's storage our files take
 **2.7 MiB** instead of 7.9. The wrapper copies them if at least **27304 KiB (26.7 MiB)** are free: our 2.7 MiB plus
 the same 24 MiB kept spare (the radio's updater needs roughly 15–18 MiB there for its own safety copy at every
-later update: WCPREMOVE, WCPPHONES, a reflash). Your radio's 30.7 MiB is 4 MiB more than that.
+later update: WCPPHONES, a reflash, your plain VW update). Your radio's 30.7 MiB is 4 MiB more than that.
 
 The programs are only unpacked when a card test starts, and **into memory (RAM), never onto the storage**:
 - The radio's own small memory disk (`/tmp`, 5 MB, shared with the radio's programs) is left alone. Our test makes
@@ -154,18 +154,26 @@ The same happens with a stock install:
 
 ## Why the version change
 
-The radio's menu refuses an update with the same version as the installed one. In the emulator, your unchanged file
-was refused with "Error: Variant conflict". Only the package's copy changes, to 7.4.0.4. The radio ends up on
-7.4.0.3 as before.
+The radio's menu refuses an update with the same software version (`AP_VER`) as the installed one. In the emulator,
+your unchanged file was refused with "Error: Variant conflict". The package's copy says 7.4.0.4 (a one-character
+change; the file keeps its size).
 
-7.4.0.4 is a one-character change (the file keeps its size). If the radio's own after-script fails, our steps are
-skipped and the radio stays on 7.4.0.4. Its menu then refuses WCPFULL itself (same version), but takes your
-unchanged stock file (7.4.0.3) and WCPREMOVE.
+**Since W007 the radio ends up on 7.4.0.5** (W006 and older put 7.4.0.3 back). 7.4.0.5 differs from both:
+- WCPFULL (7.4.0.4) can be flashed again, also the very same build (to read the history in `wcp-install.txt`);
+- **your plain VW 5614 update (7.4.0.3) is accepted: that is the way back to stock** (see "How to undo");
+- WCPPHONES and WCPPHONESREMOVE should be accepted too (7.4.9.9; inferred, not tried).
 
-After WCPFULL (inferred from the version check; not tried from the menu):
-- WCPFULL itself can be flashed again;
-- WCPREMOVE and WCPPHONES are accepted;
-- your unchanged stock file is refused, as it is today.
+This also holds when our files did not go on (too little room, a damaged file) and when the radio's own after-script
+failed. In the 5614 programs only the updater compares this number (checked from the code, not on the car);
+`pwr_agent` passes it on in a version message whose readers were not followed. The real radio has never run with
+7.4.0.5: if anything looks wrong, your plain VW update takes it back to 7.4.0.3. Note: `wcp-install.txt` still shows
+`AP_VER=7.4.0.4`, because its report is written before the version is changed.
+Seen in the emulator (16 Dec 2026, the radio's own updater, normal mode from the menu): after W007, `AP_VER` is 7.4.0.5
+in both `stdplus.ini` files and System information shows 5614-W007; your plain update and W007 again were both
+accepted (`flag.ini` written, past "Are you sure"/"Attention"); a stock radio (7.4.0.3) with your plain update still
+showed "Error: Variant conflict", as a control. The real radio's menu has not tried it yet.
+
+A radio still on W006 or older has 7.4.0.3: there your plain VW update is refused. Flash W007 first.
 
 ## Risks, in plain words
 
@@ -175,8 +183,8 @@ After WCPFULL (inferred from the version check; not tried from the menu):
 - **Keep the power on.** A power loss during the update is the main risk, above all if the VIP is written. Flash
   only with the engine running or a battery charger on. Do not touch anything until the radio has restarted by
   itself.
-- **No menu, no undo.** If the radio does not start its menu afterwards, neither WCPREMOVE nor another update can
-  be run. Then only the UART console inside the radio helps, and a broken VIP may not be fixable even that way.
+- **No menu, no undo.** If the radio does not start its menu afterwards, neither your plain VW update nor another
+  update can be run. Then only the UART console inside the radio helps, and a broken VIP may not be fixable even that way.
 - **You restart the radio yourself, with the two knobs** (since W006; the radio no longer restarts itself). Wait a
   full minute after the card with `wcp-test` goes in (arming usually takes about 20 seconds; `wcp-status.txt` says so;
   the radio shows nothing; do not hold the knobs sooner). Then hold the two knobs until the radio restarts; the next
@@ -538,17 +546,24 @@ takes off only the button.
 ## How to undo
 
 - Take the card out (or delete `wcp-test*`): the radio is stock from the next start (our files stay, idle).
-- WCPREMOVE is **no longer maintained** (owner's decision, 16 Dec 2026). The old one still works for the files, but
-  it does **not** put a `5614-W…` mark back to `5614` (it only knows `5614-WCPF`); harmless. What it did:
-  `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar` removes our lines from `launch.sh` (back to your
-  update file's, byte for byte), puts the version mark back to **5614**, and deletes `/opt/wcp` and `/pss2/wcp`
-  (with the SSH keys). It also takes off the Phones button. Everything else of the full update stays: the radio keeps
-  the stock 5614 software. Tested in the emulator after WCPFULL (`launch.sh` back, `/opt/wcp` gone); the 5614-WCPF
-  → 5614 mark only on the build machine.
+- **Back to stock: flash your plain VW 5614 update** (accepted since W007; there is no WCPREMOVE any more).Put it on the stick
+  alone, **renamed** to `std_plus_pss-6.5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar` (a dot in `6.5inch`: the
+  updater only looks for `std_plus_pss-6.5inch*.tar`; your download is named `…6_5inch…`).
+  It is a whole update like WCPFULL: keep the power on, paired phones are wiped. Afterwards VW's own start script is
+  back (our two lines gone, the Phones button off too), System information shows **5614**, the version is 7.4.0.3
+  again. Our folders stay on the radio, unused (nothing starts them): `/opt/wcp` (2.7 MiB, with the history) and
+  `/opt/wcpui`, and in `/pss2` the remembered phones and SSH keys. A later WCPFULL replaces `/opt/wcp`.
+  Emulator (16 Dec 2026): accepted from the menu after W007; after the flash `launch.sh` was VW's byte for byte,
+  `CUSTM` 5614, `AP_VER` 7.4.0.3, `/opt/wcp` still there (unused). Not yet done on the car.
+- Only the Phones button: WCPPHONESREMOVE (unchanged).
 - Last resort: the UART console inside the radio.
 
 ## Checksums (SHA-256)
 
+- WCPFULL **W007**: `63282c9150209696b50fba800a56f08f1e3a4c451ca2e15fac14484a9e9e1a76` (16 Dec 2026: the radio is left on
+  version 7.4.0.5, so your plain VW update is accepted for the way back to stock, and WCPFULL again too; WCPREMOVE
+  deleted; a card the radio cannot write to (e.g. write-locked) now leaves a history line saying why. W006 is kept as
+  `build/packages/old/WCPFULL-W006-c9435dbd-was-in-flash.tar`).
 - WCPFULL **W006**: `c9435dbdcfad8b454dea2d487a47a40246bb316811aa30232ccf022ea8ee59f0` (16 Dec 2026: no restart of its own;
   arming tells you to restart with the two knobs, because our restart broke the radio's sound in W004/W005; each start's
   history line says whether `/pss2/wcp` is there. W005 is kept as `build/packages/old/WCPFULL-W005-65a6710c-was-in-flash.tar`).
@@ -563,7 +578,6 @@ takes off only the button.
   system report in `wcp-install.txt`. The one before, `39fbc58e…` (too big for the radio by 1 MiB, installed nothing
   of ours), is kept as `build/packages/old/WCPFULL-before-compressed.tar`) (from the owner's update file
   `…_CarPlayCallSoundFixed.tar`, sha256 `f4e029d18bcd63211ccd0ee2c507e50cfecbb3b63622abe32057f59c1ac074a7`)
-- WCPREMOVE: `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
 - WCPPHONES / WCPPHONESREMOVE: see [WCPPHONES-STEPS.md](WCPPHONES-STEPS.md).
 
 Built from another 5614 update file, the hashes differ; `flash/SHA256SUMS` always lists the ones you built.

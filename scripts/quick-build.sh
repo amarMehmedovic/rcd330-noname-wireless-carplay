@@ -10,7 +10,7 @@
 #   scripts/quick-build.sh --check watch --no-flash --out build/quick-try    build and check only
 #   scripts/quick-build.sh --status                which programs are up to date, then stop
 # Options:
-#   --check <sections>  rehearsal sections (package/rehearse.sh, header: install remove lines boot watch archive diag
+#   --check <sections>  rehearsal sections (package/rehearse.sh, header: install lines boot watch archive diag
 #                       realbin wifi ssh nodongle length standby phones package full space report; groups run, wcpfull)
 #   --full              the whole rehearsal (required when full_after.sh, after_install.sh or the install path change)
 #   --no-flash          nothing goes to build/packages or flash/ (package/WCPFULL_BUILD is put back as it was whenever

@@ -18,7 +18,7 @@ Never attach files from your radio's update (firmware, stdplus.ini, binaries).
 - Version mark after flashing (e.g. 5614-WCP8):
 
 **Package**
-- Package flashed (WCPTEST8 / WCPFULL / WCPPHONES / WCPREMOVE / WCPPHONESREMOVE):
+- Package flashed (WCPFULL build number / WCPPHONES / WCPPHONESREMOVE / plain VW update):
 - Built from commit:
 
 **Dongle**

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the USB update packages WCPTEST8 and WCPREMOVE, and WCPPHONES and WCPPHONESREMOVE (the "Phones" button).
+"""Builds the USB update packages WCPTEST8 (build intermediate), and WCPPHONES and WCPPHONESREMOVE (the "Phones" button).
 
 usage: build.py <your radio's 5614 update .tar> <folder with the built files> [output folder]
 
@@ -17,7 +17,8 @@ The radio's own stdplus.ini is copied from your update file with only AP_VER cha
 updater accepts the package; it is never installed on the radio (only opt/wcp is listed).
 WCPTEST7 was built by the previous version of this file (git history); its package is kept as it is.
 WCPPHONES needs <folder>/../wcpui (wcpui/build.sh: libwcpui.so, libwcpui-hmi.so, check.sh); without it only the
-other three packages are built. WCPREMOVE also takes WCPPHONES off (phones_remove.sh runs first in its script).
+other two packages are built. WCPREMOVE is gone (owner, 16 Dec 2026): the way back to stock is a flash of the plain VW
+5614 update, which the updater accepts since W007 (WCPFULL leaves AP_VER 7.4.0.5 on the radio).
 """
 import hashlib, io, lzma, os, sys, tarfile
 here = os.path.dirname(os.path.abspath(__file__))
@@ -89,7 +90,6 @@ for k, v in ((b'@MANIFEST_SHA256@', hashlib.sha256(MANIFEST).hexdigest().encode(
     assert INSTALL.count(k) == 1, k
     INSTALL = INSTALL.replace(k, v)
 build('std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar', INSTALL, P8 + [('opt/wcp/MANIFEST.sha256', MANIFEST)], ['opt/wcp/plugin'])
-build('std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar', script('phones_remove.sh', 'after_remove.sh'), [('opt/wcp/removing', b'')], [])
 # The Phones button: its own folder and packages; config.txt lists only opt/wcpui.
 build('std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONESREMOVE.tar', 'phones_remove.sh', [('opt/wcpui/removing', b'')], [], 'opt/wcpui')
 ui = os.path.join(os.path.dirname(os.path.abspath(built)), 'wcpui')

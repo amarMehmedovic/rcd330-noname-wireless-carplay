@@ -5,7 +5,8 @@
 #   FW=/path/to/std_plus_pss-6_5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar scripts/build-all.sh
 #
 # Output: build/out/ (built files) and build/packages/ (WCPFULL, the only install package, built from FW and the
-# intermediate WCPTEST8; WCPREMOVE; WCPPHONES + WCPPHONESREMOVE); flash/ gets WCPFULL, WCPREMOVE, WCPPHONES(REMOVE).
+# intermediate WCPTEST8; WCPPHONES + WCPPHONESREMOVE); flash/ gets WCPFULL, WCPPHONES(REMOVE). No WCPREMOVE since W007:
+# back to stock = flash the plain VW 5614 update.
 # Stages can be run on their own: scripts/build-all.sh sysroot|radio|kernel|driver|userland|dropbear|wcpd|codecs|
 # wcpd_audio|radioparts|wcpui|package. The packages ship wcpd-audio (wcpd with the translator's audio decoders, stages
 # codecs + wcpd_audio) as wcpd inside /opt/wcp/programs.tar.xz; the plain wcpd (stage wcpd) is kept for tests.
@@ -248,10 +249,11 @@ stage_package() {
     # refuses anything but a whole 5614 6.5" VW PQ ROW update; warns if the file is not the tested one
     python3 -I "$ROOT/package/build_full.py" "$FW" "$B/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar" "$B/packages"
     ls -l "$B/packages"
-    # Ready-to-flash copies in the repo's git-ignored flash/ folder (see flash/README.md): WCPFULL, its remover and
-    # the Phones add-on with its remover. Nothing else belongs there; an older WCPTEST8 found there is moved aside.
+    # Ready-to-flash copies in the repo's git-ignored flash/ folder (see flash/README.md): WCPFULL and the Phones add-on
+    # with its remover. Nothing else belongs there; anything else found there (an older WCPTEST8, the old WCPREMOVE) is
+    # moved aside.
     mkdir -p "$ROOT/flash" "$B/packages/old"
-    local p f n list="WCPFULL WCPREMOVE WCPPHONES WCPPHONESREMOVE"
+    local p f n list="WCPFULL WCPPHONES WCPPHONESREMOVE"
     for f in "$ROOT"/flash/std_plus_pss-6.5inch_*.tar; do
         [ -f "$f" ] || continue
         n=${f##*_ROW_}; n=${n%.tar}

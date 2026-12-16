@@ -12,11 +12,14 @@ so **never commit or share them**.
 
 | File | Use |
 |---|---|
-| `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar` | **The install package.** Your whole stock 5614 update plus the wireless files; version mark 5614-WCPF. Wipes paired phones like any stock reinstall; keep the power on. Steps, card test and risks: [docs/car/WCPFULL-STEPS.md](../docs/car/WCPFULL-STEPS.md) |
-| `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar` | Undo: removes our wireless files and lines (and the Phones button), version mark back to 5614. The radio keeps the stock 5614 software |
+| `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar` | **The install package.** Your whole stock 5614 update plus the wireless files; version mark 5614-W<build number>. Wipes paired phones like any stock reinstall; keep the power on. Steps, card test and risks: [docs/car/WCPFULL-STEPS.md](../docs/car/WCPFULL-STEPS.md) |
 | `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONES.tar` | Add-on: the Phones button on App-Connect. After WCPFULL, and only after a card test went well; flashing WCPFULL again turns it off. Steps: [docs/car/WCPPHONES-STEPS.md](../docs/car/WCPPHONES-STEPS.md) |
 | `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONESREMOVE.tar` | Undo of the Phones button only (the wireless part stays) |
-| `SHA256SUMS` | Checksums of all four |
+| `SHA256SUMS` | Checksums of all three |
+
+No remover for the wireless part (WCPREMOVE is gone since W007). **Back to stock: flash your plain VW 5614 update**
+(accepted since W007: WCPFULL leaves version 7.4.0.5 on the radio). It also turns the Phones button off; our folders
+stay on the radio, unused.
 
 Putting one on a stick:
 

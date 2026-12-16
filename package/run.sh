@@ -27,9 +27,10 @@
 #   wcp-test.armed in a boot that did not bind (no marker consumed): renamed to wcp-test.failed, nothing runs.
 #   Nothing of ours ever restarts the radio.
 #
-# State on the radio (/opt/wcp/state, on the root file system, removed by a reflash and by WCPREMOVE): the marker,
+# State on the radio (/opt/wcp/state, on the root file system, removed by a WCPFULL reflash; a flash of the plain
+# VW update leaves it, inert, since nothing starts run.sh any more): the marker,
 # last-boot (the id of the boot whose watcher started last) and history.txt (one short line per event of every boot
-# since the install, at most about 8 KiB, the newest kept; the next WCPFULL/WCPREMOVE flash prints it into
+# since the install, at most about 8 KiB, the newest kept; the next WCPFULL flash prints it into
 # wcp-install.txt). The radio runs with its root file system READ-ONLY (rcS remounts it so before launch.sh), so every
 # write there is one short window: remount read-write, write, sync, remount read-only (only if it was read-only), the
 # state read back from /proc/mounts. One window per event (a start, a card change, arming, the bind, a test's start
@@ -248,8 +249,12 @@ fi
 # Exit status 10: armed in this boot (the owner restarts the radio); the watcher then idles.
 CARD=$2
 CARDOPTS=$3
+# early(): an early end of the handler, always with one history line saying why (W004 on the car: a write-locked card
+# showed "cards: ...[wcp-test]" and then nothing). $1 = exit status, the rest = the reason. Runs once per trigger (the
+# watcher's HANDLED), so a locked card left in costs one root write window, not one every 10 s.
+early() { _x=$1; shift; hist "card handler stopped: $* (card $CARD, options $CARDOPTS; ${CARDRW:-not remounted})"; exit $_x; }
 # The marker holds this boot's id: armed already, waiting for the owner's restart. Touch nothing.
-[ -n "$ID" ] && [ "$(cat $K 2>/dev/null)" = "$ID" ] && exit 10
+[ -n "$ID" ] && [ "$(cat $K 2>/dev/null)" = "$ID" ] && early 10 "already armed in this boot (the marker holds this boot's id): restart the radio with the two knobs"
 U=${WU:-?}          # the watcher's start (uptime) and the marker it found then, for the diag lines
 MK0=${WMK:--}
 C=${R}$CARD
@@ -362,9 +367,9 @@ TESTBOOT=; [ -f $T/marker-consumed ] && TESTBOOT=1
 
 if [ -f "$C/wcp-test" ] && [ -z "$TESTBOOT" ]; then
     # ---- boot 1: arm the test boot (the owner restarts the radio; we never do). Disarm the trigger first.
-    mv "$C/wcp-test" "$C/wcp-test.armed" || exit 1
+    mv "$C/wcp-test" "$C/wcp-test.armed" || early 1 "wcp-test could not be renamed to wcp-test.armed (card read-only or write-locked?): not armed"
     sync
-    [ -f "$C/wcp-test" ] && exit 1
+    [ -f "$C/wcp-test" ] && early 1 "wcp-test still there after the rename (card read-only or write-locked?): not armed"
     : > "$L"
     say "== wcp test 8, boot 1 (arming); version mark $(mark)"
     say "$(cat ${R}/proc/uptime) card $CARD"
@@ -428,9 +433,9 @@ if [ ${#PASS} -lt 8 ] || [ ${#PASS} -gt 63 ]; then
     [ -n "$PASS" ] && { echo "$PASS" > "$C/wcp-wifi-password.txt"; sync; }
 fi
 # Disarm BEFORE loading anything, so a crash cannot repeat at the next start.
-mv "$TRIG" "$C/wcp-test.used" || exit 1
+mv "$TRIG" "$C/wcp-test.used" || early 1 "${TRIG##*/} could not be renamed to wcp-test.used (card read-only or write-locked?): no test"
 sync
-[ -f "$TRIG" ] && exit 1
+[ -f "$TRIG" ] && early 1 "${TRIG##*/} still there after the rename (card read-only or write-locked?): no test"
 MODE=translator; [ -f "$C/wcp-listen" ] && MODE=listen
 # The translator needs the dual-mode plug-in in place of the stock one (bound by boot.sh this boot).
 BOUND=no; $B grep -q WCPDEV-WRAPPER-1 ${R}/opt/lib/libCarPlayPlatformDevice.so 2>/dev/null && BOUND=yes

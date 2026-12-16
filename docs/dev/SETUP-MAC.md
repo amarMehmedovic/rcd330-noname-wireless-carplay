@@ -31,7 +31,7 @@ docker run --rm -it \
 ```
 
 The first run takes a while (kernel clone and builds under Rosetta). Results: the ready-to-flash packages
-(WCPFULL, the install package; WCPREMOVE, WCPPHONES, WCPPHONESREMOVE) with their `SHA256SUMS` in the
+(WCPFULL, the install package; WCPPHONES, WCPPHONESREMOVE) with their `SHA256SUMS` in the
 repository's git-ignored `flash/` folder (see [flash/README.md](../../flash/README.md)), and in the volume
 `build/packages/` (packages) and `build/out/` (modules, programs).
 

@@ -115,7 +115,7 @@ finished packages with `SHA256SUMS` into `flash/`. Single stages: append their n
 their pinned release tarballs) and `wcpd_audio` (`build/out/wcpd-audio`); since 15 Dec 2026 they are in the default
 run and the packages ship `wcpd-audio` as `wcpd` (inside `/opt/wcp/programs.tar.xz`; without `wcp-audio.txt` on the card it behaves exactly
 like the plain `wcpd`, which stage `wcpd` still builds for tests). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
-WCPTEST8 with `package/build_full.py`, and copies WCPFULL, WCPREMOVE, WCPPHONES and WCPPHONESREMOVE (never WCPTEST8)
+WCPTEST8 with `package/build_full.py`, and copies WCPFULL, WCPPHONES and WCPPHONESREMOVE (never WCPTEST8)
 to `flash/` with their `SHA256SUMS`. `build_full.py` first refuses any input that is not a whole 5614 6.5" VW PQ ROW
 update (`config.txt`, `opt/stdplus.ini`, `opt/feature_config.ini`, the updater's own file pattern), prints the
 input's sha256 and warns loudly if it is not one of the tested files (its `KNOWN` list). Manual steps and toolchain details: [BUILDING.md](BUILDING.md); Mac setup: [SETUP-MAC.md](SETUP-MAC.md).
@@ -200,9 +200,9 @@ Pitfalls found so far:
 
 | Package | What it does |
 |---|---|
-| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-WCPF`. Only for radios already on 5614 ([WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md)) |
+| `…_WCPFULL.tar` | **The only install package** (owner's decision, 15 Dec 2026): the whole stock 5614 update plus the wireless files (`/opt/wcp`, two background lines in `/opt/launch.sh`, nothing runs without `wcp-test` on an SD card); mark `5614-W<build>`. Only for radios already on 5614 ([WCPFULL-STEPS.md](../car/WCPFULL-STEPS.md)) |
 | `…_WCPPHONES.tar` | Add-on: the Phones button on App-Connect, folder `/opt/wcpui`. Goes on after WCPFULL, once a card test went well; reflashing WCPFULL turns it off ([WCPPHONES-STEPS.md](../car/WCPPHONES-STEPS.md)) |
-| `…_WCPREMOVE.tar` | Removes the wireless part of WCPFULL (and of the old WCPTEST7/8) and WCPPHONES; version mark back to `5614` |
+| *(no remover)* | Back to stock: flash your plain VW 5614 update (accepted since W007; WCPREMOVE was deleted then). VW's `launch.sh` and `stdplus.ini` come back; `/opt/wcp`, `/opt/wcpui`, `/pss2/wcp` stay, unused |
 | `…_WCPPHONESREMOVE.tar` | Removes only the Phones button |
 
 WCPTEST8 (`/opt/wcp` only, all chip flags 0) is still built, but only as the intermediate `build_full.py` takes
@@ -278,7 +278,8 @@ still follows these rules:
   owner's (it names the radio): never commit or publish it.
 - The stock scripts are unchanged: `config.txt` and `before_app_update.sh` are the update file's; the stock
   `after_app_update.sh` is kept byte for byte as `after_app_update.stock.sh` and runs first.
-- Our steps run only after the stock after-script ended with status 0; then `AP_VER` goes back to 7.4.0.3.
+- Our steps run only after the stock after-script ended with status 0; on every path `AP_VER` then becomes 7.4.0.5 (W007;
+  7.4.0.3 before).
 - At run time nothing of ours starts without the SD card trigger (rules below).
 
 The removers and the Phones add-on are small packages:
@@ -306,7 +307,12 @@ Rules for our files and scripts (all packages):
 - SSH (Dropbear) only runs during a card test, only on the dongle's access point address, keys only (no password),
   keys from the card.
 - The version mark (`CUSTM_PQ`/`CUSTM_MQB`, at most 9 characters) shows the installed package in System
-  information (`5614-WCPF`). WCPREMOVE puts `launch.sh` back byte for byte and the mark back to `5614`.
+  information (`5614-W<build>`). The install also sets `AP_VER` to 7.4.0.5 on the radio (since W007; the package says
+  7.4.0.4, the plain VW update 7.4.0.3): the updater's menu refuses only an equal version, so both the plain VW update
+  (back to stock: VW's `launch.sh`, mark `5614`) and any WCPFULL are accepted afterwards. Static check (16 Dec 2026): only
+  `sysupdate` compares `AP_VER` (plus a BT-only compatibility path not traced); `pwr_agent` passes the four numbers on in
+  a version message whose consumers were not traced; the radio has never run with 7.4.0.5 (car-only unknown).
+  `wcp-install.txt` still shows 7.4.0.4: its report is taken before the change.
 - Recovery of last resort is the UART console inside the radio (3.3 V USB-serial adapter).
 
 ### The radio's update process (seen in the emulator with the radio's own `sysupdate`)

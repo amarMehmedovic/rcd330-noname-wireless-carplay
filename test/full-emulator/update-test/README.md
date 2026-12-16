@@ -50,7 +50,7 @@ Same kit, with `--native` (see `docs/dev/NATIVE-EMULATOR.md`). The layers go int
     $E run --stick --native        # report ends with TEST END (~2 min); stop: printf 'quit\n' | nc -U /tmp/mon.sock
     $E state std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar --native          # console.log -> update-state.tar
     $E layer installed --native; $E run --native                                 # normal boot of the result
-    $E layer flash std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar --state --native; $E run --stick --native
+    $E layer flash <second pkg> --state --native; $E run --stick --native   # (WCPREMOVE was used here; deleted in W007)
     $E layer probe <pkg> --native  # normal boot + stick + /sysupdate watcher (menu path: hold Setup 6 s)
     $E layer none --native         # back to the plain radio
 
@@ -205,8 +205,8 @@ stand-in (`cardtest-reboot.sh`) is no longer reached, so boot 1 below ends at "a
 (no "CARDTEST END"); start boot 2 by hand (`UT_CARDDIR`). The kit has not been adapted or run with W006.
 
 **States (checked 16 Dec 2026, read only).** In the native cache (`$C` below): `update-state.tar` is an old
-WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = the diagnostic build's (1d26e758…), so
-**none of them holds W004**. W004's installed state is `build/phase3-runs/watch-native/installed-state.tar` (Mac side).
+WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = W007's install (since 16 Dec 2026; copy in
+`build/phase3-runs/w007-native/installed-state.tar`; before: the diagnostic build's, 1d26e758…), so **none holds W004**. W004's installed state is `build/phase3-runs/watch-native/installed-state.tar` (Mac side).
 The seed (only `opt/stdplus.ini` and `pss1/stdplus.ini` as a real ENTRY_CMD leaves them, coding 1/3/1; 4 KiB) is
 today `$C/update-state.before.tar`; every `emu.sh state … --state` overwrites that name, so copy it away first.
 
@@ -247,3 +247,16 @@ they are), so their paths are the container's: the native cache is `/native-cach
 One emulator at a time; quit with `printf 'quit\n' | nc -U /tmp/mon.sock`. Boot 2's card holds no SSH key and no
 standby file this way (add `wcp-ssh-key.pub` / `wcp-standby.txt` to `quick-card/` to test those). The W004 run's logs
 and card copies are in `build/phase3-runs/watch-native/`.
+
+## Results (16 Dec 2026, W007: back to stock with the plain VW update)
+
+The plain update must be on the stick (and in the volume's and the Mac's `build/packages`, for `layer` and `state`) under a
+name the updater finds: `std_plus_pss-6.5inch_…` (the owner's download says `6_5inch`). Copies removed afterwards.
+- `UT_OPTFS=33 layer flash …WCPFULL.tar --state` on the seed: installed, `/opt/stdplus.ini` AP_VER 7.4.0.5, `5614-W007`.
+- `layer probe <plain update> --state` (normal boot of that state): `/pss1` made by rcS with 7.4.0.5; Setup 6 s → Software
+  update → Update software → release → "Are you sure" → Continue → Next: `IsPackageValid() ret=1 error_result=0`,
+  `flag.ini` = `FLAG_UPDATE_HOST`. Same with W007 itself on the stick. Control: seed (7.4.0.3) + plain update → `ret=0
+  error_result=6`, "Error: Variant conflict". Tap points: list rows (400, 100), Continue (210, 438), Next (590, 438).
+- `layer flash <plain update> --state` (update mode): `launch.sh` stock md5, CUSTM 5614, AP_VER 7.4.0.3; `/opt/wcp` stays.
+- Logs and screens: `build/phase3-runs/w007-native/`.
+

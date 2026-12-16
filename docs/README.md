@@ -28,6 +28,7 @@
 | [dual-mode-plugin.md](design/dual-mode-plugin.md) | The device plug-in: wired CarPlay as stock, wireless on request |
 | [phase3-airplay-server.md](design/phase3-airplay-server.md) | The radio's AirPlay server, in detail |
 | [phase3-device-plugin.md](design/phase3-device-plugin.md) | The radio's device plug-in, in detail |
+| [clean-restart.md](design/clean-restart.md) | Restarting the whole radio through the VIP (like the knob), not a plain `reboot` |
 
 ## research/: findings, plans and studies
 

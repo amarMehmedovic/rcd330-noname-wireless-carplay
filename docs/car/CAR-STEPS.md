@@ -20,7 +20,7 @@ do not flash (it could brick the radio). Paired phones are wiped by the update.
 1. Engine running. **No SD card** in the radio.
 2. Stick in. Hold **Setup** 5–6 s → Update software → pick the file → confirm → wait. It restarts by itself, maybe
    more than once. Do not switch off.
-3. Stick out. System information must show **`5614-W` + the build number** (e.g. `5614-W006`).
+3. Stick out. System information must show **`5614-W` + the build number** (e.g. `5614-W007`).
    Plain `5614` means our part was not installed: bring the stick back (`wcp-install.txt`).
 
 ## Test (5 minutes, 10 with the dongle)
@@ -46,8 +46,9 @@ do not flash (it could brick the radio). Paired phones are wiped by the update.
 
 | What you see | What to do |
 |---|---|
-| Nothing happens after the card (still `wcp-test` on it) | Lock switch, `.txt` name. Then reflash: `wcp-install.txt` shows why |
+| Nothing happens after the card (still `wcp-test` on it) | Lock switch, `.txt` name. Then reflash: `wcp-install.txt` shows why (since W007 a "card handler stopped: …" line) |
 | `wcp-test.armed` on the card, no test after the knobs | Switch the radio fully off and on once |
 | Sound wrong after a test start | Card out, switch off and on: a normal start is stock. Tell me |
 | To run the test again | On a computer, rename `wcp-test.used` to `wcp-test`; card out, wait 20 s, card in |
 | Turn our part off | Leave the card out: without `wcp-test` nothing of ours runs |
+| Back to stock | Flash your plain VW 5614 update, renamed `std_plus_pss-6.5inch_5614_VW_PQ_ROW_CarPlayCallSoundFixed.tar` (works since W007) |

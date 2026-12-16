@@ -9,7 +9,7 @@ Packages (built from your own update file; do not share them):
 
 - `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONES.tar`: installs the button
 - `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONESREMOVE.tar`: removes only the button
-- `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPREMOVE.tar`: removes the button **and** the wireless part
+- Everything back to stock: your plain VW 5614 update (accepted since WCPFULL W007; WCPREMOVE is gone)
 
 ## What you get
 
@@ -102,18 +102,15 @@ The radio restarts by itself when done.
 
 - Only the button: flash `…_WCPPHONESREMOVE.tar`. The start script gets its original line back, `/opt/wcpui`
   and its notes are deleted. The wireless package stays.
-- Everything: flash the new `…_WCPREMOVE.tar`. It removes the button first, then the wireless package, and puts
-  the version back to 5614. Rehearsed in every order: the start script and `/pss1/stdplus.ini` come out
-  byte-identical to the radio's own.
-- The old WCPREMOVE (from before this package) does not know the button. If it was used, flash WCPPHONESREMOVE
-  afterwards.
+- Everything: flash your plain VW 5614 update (accepted after WCPFULL W007 or later). VW's start script comes back, so
+  the button and the wireless part are off; `/opt/wcpui` (and `/opt/wcp`) stay on the radio, unused (nothing starts
+  them). WCPPHONESREMOVE is still the way to take off only the button.
 - Last resort: the UART console inside the radio.
 
 ## Checksums (SHA-256, 14 Dec 2026)
 
 - WCPPHONES: `b84fe32b17bd8f320f22150c8f266c8972cca9aab08aa236482c658fa45f38f2`
 - WCPPHONESREMOVE: `23a039c431eb8953f52e129cf5c81627b7c143d9f8e7334d40aca8640e51b058`
-- WCPREMOVE (also removes the button): `3d2aee6916caa92d8aac00101f81088da04af14270a7b8bc635d037c2eec5427`
 - WCPFULL: `526716b18829482bfaa1a0e89d3c1b50031f9ed95a008c4251fa276068b012ac` (the install package it goes on top of)
 - Rebuilt 14 Dec 2026 after a review: the install and remove scripts now `sync` before each file swap; nothing else in
   these packages changed (`opt/wcpui` is byte-identical; the earlier `18f02e48…`, `fb0eb213…`, `aac608a8…` are in

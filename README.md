@@ -98,9 +98,9 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 
 | Package | What it does |
 |---|---|
-| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W006). Car steps on one page: [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md); full reference and risks: [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) |
+| **WCPFULL** | **The install package.** Your whole stock 5614 update plus the wireless files: `/opt/wcp` and two background lines in the start script, which do nothing unless an SD card holds `wcp-test`. System information then shows **5614-W** and the build number (e.g. 5614-W007). Car steps on one page: [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md); full reference and risks: [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md) |
 | **WCPPHONES** | Add-on: the Phones button on the App-Connect screen. Goes on after WCPFULL, once a card test went well; flashing WCPFULL again turns it off. [docs/car/WCPPHONES-STEPS.md](docs/car/WCPPHONES-STEPS.md) |
-| **WCPREMOVE** | Undo: removes the wireless files and lines and the Phones button. The radio keeps the stock 5614 software. **Not maintained** since build W004: it does not reset a `5614-W…` version mark (harmless). Leaving the SD card out already turns our part off |
+| *(no remover)* | **Back to stock: flash your plain VW 5614 update** (accepted since W007; WCPREMOVE is gone). It brings back VW's start script (our lines and the Phones button off) and the version 5614; our folders stay on the radio, unused. Leaving the SD card out already turns our part off |
 | **WCPPHONESREMOVE** | Undo of the Phones button only (the wireless part stays) |
 
 **WCPFULL: read this before flashing.**
@@ -159,8 +159,9 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
 - **The radio never restarts itself.** A plain restart by our script upset the radio's sound (the restart did not go
   through the VIP, the chip that runs the amplifier). You restart it with the two knobs to start the test.
 - The Wi-Fi password is random for each test (or your own, from the card).
-- `WCPREMOVE` puts the start-up script back to the stock 5614 one byte for byte, the version mark back to 5614, and
-  deletes our folders.
+- Back to stock = flash your plain VW 5614 update (accepted since W007: WCPFULL leaves the software version 7.4.0.5 on
+  the radio, and the menu refuses only an equal version). VW's start script comes back byte for byte, the version mark
+  is 5614 again; our folders stay on the radio, unused.
 - Last-resort recovery is the radio's UART console (a 3.3 V USB-serial adapter).
 - No VW, Visteon or Apple files are in this repository. The packages are built from your own update file.
 
@@ -173,7 +174,7 @@ Read the [Disclaimer](#disclaimer) first.
 3. Copy **only** `…WCPFULL.tar` to a FAT32 USB stick and check its checksum against `flash/SHA256SUMS`. Engine
    running or a charger on. In the car, hold **Setup for 5–6 s** → Software update/versions → Update software →
    select the release → confirm. Wait until the radio has restarted by itself.
-4. System information then shows software **5614-W** and the build number (e.g. 5614-W006). Pair your phone again
+4. System information then shows software **5614-W** and the build number (e.g. 5614-W007). Pair your phone again
    (the update wiped the list).
 5. Follow [docs/car/CAR-STEPS.md](docs/car/CAR-STEPS.md) (one page; full reference [docs/car/WCPFULL-STEPS.md](docs/car/WCPFULL-STEPS.md)): the SD card trigger, the dongle, and what to bring back.
    Leaving the SD card out turns our part off.
@@ -310,9 +311,9 @@ All documents, sorted by folder: [docs/README.md](docs/README.md).
 
 | File | What it is |
 |---|---|
-| `build.py` | Builds WCPREMOVE, WCPPHONES and WCPPHONESREMOVE, and WCPTEST8 (only a build step for WCPFULL), from your own update file (only the version file is taken from it) |
+| `build.py` | Builds WCPPHONES and WCPPHONESREMOVE, and WCPTEST8 (only a build step for WCPFULL), from your own update file (only the version file is taken from it) |
 | `build_full.py`, `full_after.sh` | Builds WCPFULL, the install package (the whole stock update plus the wireless files; input check first), and its after-script wrapper |
-| `after_install.sh`, `after_remove.sh` | Run by the radio's updater: add or remove our start-up lines, set or reset the version mark |
+| `after_install.sh` | Run by the radio's updater (inside WCPFULL's after-script): adds our start-up lines |
 | `phones_install.sh`, `phones_remove.sh` | The same for the Phones button add-on |
 | `boot.sh` | Second start of a test: puts the plug-in wrapper in place (10 s limit) |
 | `run.sh` | Looks for the SD card trigger; loads drivers, starts Wi-Fi, Bluetooth, SSH and the translator; writes logs to the card |

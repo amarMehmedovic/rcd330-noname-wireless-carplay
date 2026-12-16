@@ -11,7 +11,7 @@
   only **public keys** that you put on the SD card (`wcp-ssh-key.pub`; each line is checked, at most 8). Password
   login, agent and X11 forwarding are compiled out, and port forwarding is switched off. `wcp-ssh-off` on the card stops
   it, also in the middle of a test. Everything stops when the test window ends (20 minutes).
-- The SSH host key and remembered phones are stored in `/pss2/wcp`; `WCPREMOVE` deletes them.
+- The SSH host key and remembered phones are stored in `/pss2/wcp`; a flash of the plain VW update leaves them (unused); a WCPFULL reflash keeps them too.
 
 ## Known limitations
 

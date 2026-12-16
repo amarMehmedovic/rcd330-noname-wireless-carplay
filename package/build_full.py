@@ -14,7 +14,8 @@ usage: build_full.py <your radio's 5614 update .tar> <WCPTEST8 .tar> [output fol
 Nothing of the radio's is kept here: everything is read from your update file at build time. The package is your
 update file, member for member, header and data blocks copied byte for byte, with only these differences:
 - opt/stdplus.ini: AP_VER 7.4.0.3 -> 7.4.0.4 (same length, so its header stays the same). The updater's menu refuses a
-  package whose AP_VER equals the radio's; after_app_update.sh puts 7.4.0.3 back on the radio.
+  package whose AP_VER equals the radio's; after_app_update.sh sets 7.4.0.5 on the radio (since W007), so both the
+  plain VW 5614 update (7.4.0.3, the way back to stock) and WCPFULL itself (7.4.0.4) are accepted afterwards.
 - script/after_app_update.sh: package/full_after.sh with WCPTEST8's install steps (header: the stock one, new size).
 - script/after_app_update.stock.sh (new, right after it): the update file's after_app_update.sh, byte for byte
   (header: the stock one, new name).

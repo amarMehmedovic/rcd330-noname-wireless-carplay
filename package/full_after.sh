@@ -187,15 +187,48 @@ else
 $(for f in version cmdline meminfo mtd mounts; do show ${R}/proc/$f; done 2>&1)
 $(state 2>&1)"
 fi
+# Version mark (System information): CUSTM_PQ/MQB 5614 or any earlier mark of ours (5614-WCPT/WCP8/WCPF, 5614-W<nnn>)
+# -> 5614-W<this build> (plain 5614 if our files are not installed, see VERIFIED above; pwr_agent reads them into
+# 10-byte fields, so 9 characters at most). AP_VER: the package's 7.4.0.4 (or the radio's 7.4.0.3) -> 7.4.0.5 (W007).
+# The updater's menu refuses a package whose AP_VER equals the radio's; with 7.4.0.5 on the radio both the plain VW
+# 5614 update (7.4.0.3: the way back to stock) and any WCPFULL (7.4.0.4, the same build again too) are accepted.
+# Nothing else in the radio's software compares AP_VER (pwr_agent only passes the four numbers on). Only those three
+# lines change; the file's line endings are kept. /pss1/stdplus.ini is only there if the updater could not delete
+# it; then it is the one the radio keeps (the updater copies it over /opt/stdplus.ini before it compares), and it
+# gets the same changes.
+marks() { # $1 = the version mark
+    for P in ${R}/opt/stdplus.ini ${R}/pss1/stdplus.ini; do
+        [ -f $P ] && grep -q '^CUSTM_PQ=5614' $P || continue
+        grep -qE "^CUSTM_PQ=$1$CR?\$" $P && grep -qE "^AP_VER=7\.4\.0\.5$CR?\$" $P && continue
+        rm -f $P.new
+        cp -p $P $P.new &&
+        while IFS= read -r l || [ -n "$l" ]; do
+            e=; case "$l" in *"$CR") e=$CR; l=${l%"$CR"} ;; esac    # keep the file's line endings (\r\n or \n)
+            case "$l" in
+                CUSTM_PQ=5614|CUSTM_PQ=5614-W*) l=CUSTM_PQ=$1 ;;
+                CUSTM_MQB=5614|CUSTM_MQB=5614-W*) l=CUSTM_MQB=$1 ;;
+                AP_VER=7.4.0.3|AP_VER=7.4.0.4) l=AP_VER=7.4.0.5 ;;
+            esac
+            printf '%s%s\n' "$l" "$e"
+        done < $P > $P.new &&
+        [ "$(grep -c '' $P)" = "$(grep -c '' $P.new)" ] &&
+        [ "$(grep -v -e '^CUSTM_' -e '^AP_VER=' $P)" = "$(grep -v -e '^CUSTM_' -e '^AP_VER=' $P.new)" ] &&
+        grep -qE "^CUSTM_PQ=$1$CR?\$" $P.new &&
+        grep -qE "^AP_VER=7\.4\.0\.5$CR?\$" $P.new &&
+        { sync; mv $P.new $P; }
+        rm -f $P.new
+    done
+    sync
+}
 note() { # the note on the stick (best effort: a read-only or full stick changes nothing)
     read UP2 _r < ${R}/proc/uptime
     [ -z "$PKG" ] || { printf '%s== system (read-only report; this file is yours: it names your radio, do not post it publicly)\n%s\nuptime at the end: %s s\n' "$NOTE" "$SYS" "$UP2" > "${PKG%/*}/wcp-install.txt"; } 2>/dev/null
 }
 if [ "$ST" != 0 ]; then
-    say "the radio's after_app_update.sh ended with status $ST: wireless steps skipped (launch.sh and the version mark left as the update file has them)"
+    say "the radio's after_app_update.sh ended with status $ST: wireless steps skipped (launch.sh and the version mark left as the update file has them; AP_VER 7.4.0.5)"
     note
     rm -rf "$T"
-    sync
+    marks 5614
     exit $ST
 fi
 
@@ -260,32 +293,8 @@ else
     say "NOT installed: $WHY. The radio stays a plain 5614 (version mark 5614, launch.sh the update file's own)."
 fi
 note
-# Version mark (System information): CUSTM_PQ/MQB 5614 or any earlier mark of ours (5614-WCPT/WCP8/WCPF, 5614-W<nnn>)
-# -> 5614-W<this build> (plain 5614 if our files are not installed, see
-# VERIFIED above; pwr_agent reads them into 10-byte fields, so 9 characters at most), and AP_VER back from the
-# package's 7.4.0.4 (a different version, so the updater's menu accepts the package) to the radio's 7.4.0.3. Only
-# those three lines change; the file's line endings are kept. /pss1/stdplus.ini is only there if the updater could
-# not delete it; then it is the one the radio keeps, and it gets the same mark.
+# Version mark and AP_VER (marks(), above)
 V=5614-W$BUILD; [ -n "$VERIFIED" ] || V=5614
-for P in ${R}/opt/stdplus.ini ${R}/pss1/stdplus.ini; do
-    [ -f $P ] && grep -q '^CUSTM_PQ=5614' $P || continue
-    grep -qE "^CUSTM_PQ=$V$CR?\$" $P && ! grep -q '^AP_VER=7\.4\.0\.4' $P && continue
-    rm -f $P.new
-    cp -p $P $P.new &&
-    while IFS= read -r l || [ -n "$l" ]; do
-        e=; case "$l" in *"$CR") e=$CR; l=${l%"$CR"} ;; esac    # keep the file's line endings (\r\n or \n)
-        case "$l" in
-            CUSTM_PQ=5614|CUSTM_PQ=5614-W*) l=CUSTM_PQ=$V ;;
-            CUSTM_MQB=5614|CUSTM_MQB=5614-W*) l=CUSTM_MQB=$V ;;
-            AP_VER=7.4.0.4) l=AP_VER=7.4.0.3 ;;
-        esac
-        printf '%s%s\n' "$l" "$e"
-    done < $P > $P.new &&
-    [ "$(grep -c '' $P)" = "$(grep -c '' $P.new)" ] &&
-    [ "$(grep -v -e '^CUSTM_' -e '^AP_VER=' $P)" = "$(grep -v -e '^CUSTM_' -e '^AP_VER=' $P.new)" ] &&
-    grep -qE "^CUSTM_PQ=$V$CR?\$" $P.new &&
-    { sync; mv $P.new $P; }
-    rm -f $P.new
-done
+marks $V
 sync
 exit 0
