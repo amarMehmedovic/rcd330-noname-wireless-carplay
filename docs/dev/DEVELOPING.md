@@ -88,10 +88,10 @@ The README has a file-by-file table ("Everything in the repository"). In short:
 | `kernel/` | Radio kernel config, patches, CRC tools |
 | `userland/` | hostapd, busybox, wpa_supplicant (tests) and Dropbear build settings |
 | `package/` | Update package scripts and builders |
-| `scripts/` | Fetch, build, emulator, screenshot/tap/key helpers, QEMU patches |
+| `scripts/` | `build/` (build, quick build, build number), `emulator/` (emulator, screenshot/tap/key, QEMU patches), desk test |
 | `test/` | Simulators, end-to-end tests, the real-iPhone pairing test, emulator kits |
 | `docs/` | Research notes, designs, step-by-step sheets |
-| `re/` | Small generic ARM disassembly helpers |
+| `tools/re/` | Small generic ARM disassembly helpers |
 | `flash/` | Ready-to-flash packages (git-ignored except its README) |
 | `build/`, `carplayd/` | Build output and the fetched lvalen91/carplayd sources (both git-ignored) |
 
@@ -106,12 +106,12 @@ goes into the repository.
 docker build -t rcd330-build .
 docker volume create rcd330-build          # case-sensitive build folder (macOS file systems are not)
 docker run --rm -it -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
-    bash -c 'scripts/fetch-deps.sh && FW=/fw/<your 5614 update>.tar scripts/build-all.sh'
+    bash -c 'scripts/build/fetch-deps.sh && FW=/fw/<your 5614 update>.tar scripts/build/build-all.sh'
 ```
 
 `build-all.sh` builds the kernel modules, userland, `wcpd`, the plug-in, `wcp-vmf`, then the packages, and copies the
 finished packages with `SHA256SUMS` into `flash/`. Single stages: append their names, e.g.
-`scripts/build-all.sh wcpd package`. The audio decoders are stages `codecs` (FFmpeg `aac_fixed` and libopus from
+`scripts/build/build-all.sh wcpd package`. The audio decoders are stages `codecs` (FFmpeg `aac_fixed` and libopus from
 their pinned release tarballs) and `wcpd_audio` (`build/out/wcpd-audio`); since 15 Dec 2026 they are in the default
 run and the packages ship `wcpd-audio` as `wcpd` (inside `/opt/wcp/programs.tar.xz`; without `wcp-audio.txt` on the card it behaves exactly
 like the plain `wcpd`, which stage `wcpd` still builds for tests). The package stage builds WCPTEST8 (now only an intermediate), then WCPFULL from your update file and
@@ -160,11 +160,11 @@ The emulator is dmaniaa's [rcd330-fw](https://github.com/dmaniaa/rcd330-fw) with
 own software, screen and all. This project builds it natively on macOS (faster than Docker, with USB passthrough):
 
 ```sh
-scripts/build-native-emulator.sh                   # work folder ~/rcd330-native-emu, outside the repository
-scripts/run-native-emulator.sh [--usb-host VID:PID] # screen on VNC 127.0.0.1:5900, console in the terminal
+scripts/emulator/build-native-emulator.sh                   # work folder ~/rcd330-native-emu, outside the repository
+scripts/emulator/run-native-emulator.sh [--usb-host VID:PID] # screen on VNC 127.0.0.1:5900, console in the terminal
 ```
 
-Two QEMU fixes are applied by the build script (`scripts/patches/`): the ChipIdea USB port reports the device speed
+Two QEMU fixes are applied by the build script (`scripts/emulator/patches/`): the ChipIdea USB port reports the device speed
 and sets the "SOF received" status bit (the radio's kernel waits for it after resetting a high-speed device), and
 the i.MX UART no longer flags a false overrun (typed or pasted console lines lost characters).
 
@@ -172,12 +172,12 @@ The CarPlay kit (details in [NATIVE-EMULATOR.md](NATIVE-EMULATOR.md), "Testing C
 
 ```sh
 P3_PASSES=M test/full-emulator/phase3/emu3.sh layer lo --native   # layer built in the container, written to the native cache
-scripts/run-native-emulator.sh                                    # then type `p3 help` in the radio's console
+scripts/emulator/run-native-emulator.sh                                    # then type `p3 help` in the radio's console
 ```
 
-Headless runs: `RCD330_MEM=1024 scripts/native-console/boot.sh` (console in `~/rcd330-native-emu/run/console.log`),
-type with `scripts/native-console/type.py`, tap with `scripts/emulator-tap.py x y`, screenshot with
-`scripts/emulator-screenshot.py /abs/path.png`, hard keys with `scripts/emulator-key.py` (e.g. `SETUP 6` opens the
+Headless runs: `RCD330_MEM=1024 scripts/emulator/native-console/boot.sh` (console in `~/rcd330-native-emu/run/console.log`),
+type with `scripts/emulator/native-console/type.py`, tap with `scripts/emulator/emulator-tap.py x y`, screenshot with
+`scripts/emulator/emulator-screenshot.py /abs/path.png`, hard keys with `scripts/emulator/emulator-key.py` (e.g. `SETUP 6` opens the
 update menu), stop with `printf 'quit\n' | nc -U /tmp/mon.sock`.
 
 Pitfalls found so far:

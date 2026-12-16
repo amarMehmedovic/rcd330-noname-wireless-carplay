@@ -8,7 +8,7 @@
 #
 # The radio's libraries are taken from your update (FW=/fw/<5614 update>.tar, default: the first
 # /fw/*5614*.tar) and unpacked to a temporary folder only; nothing from the radio is written into the repo.
-# Without /fw it falls back to the emulator's unpacked file system (scripts/build-emulator.sh).
+# Without /fw it falls back to the emulator's unpacked file system (scripts/emulator/build-emulator.sh).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 HERE=$ROOT/test/full-emulator/phase3

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Builds the emulator used for testing: dmaniaa's QEMU fork (radio CPU + VIP chip), the whole-radio
 # file system from your update, and the test-only kernel modules (simulated Wi-Fi and Bluetooth).
-# Run after scripts/build-all.sh, inside the build container:
+# Run after scripts/build/build-all.sh, inside the build container:
 #
-#   FW=/fw/<your 5614 update>.tar scripts/build-emulator.sh
+#   FW=/fw/<your 5614 update>.tar scripts/emulator/build-emulator.sh
 #
 # Written from the commands used during development; the QEMU part takes ~30 minutes the first time.
 # EMU_ROOTFS_ONLY=1: only the sources and the whole-radio file system (no Linux QEMU build, no test modules), e.g. to
@@ -12,7 +12,7 @@
 # Pinned upstream versions (15 Dec 2026): rcd330-fw ae7adf5 (Emulator Plan 5), qemu-rcd330 95c4ccd8a3 (includes our
 # two QEMU fixes). Before: rcd330-fw 5bfcd05444204f4ee209e99c21c552b289f786fc, qemu 5f2040801e9b43bfe1e1aa4d4fa7bd042cbc300b.
 set -euo pipefail
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=$ROOT/build
 E=$B/emulator
 : "${FW:?set FW to your 5614 update .tar}"
@@ -52,7 +52,7 @@ cd "$E/rcd330-fw"
 # The update's links point outside the unpack folder; unpack so they stay inside it.
 cp tools/build_rootfs.sh tools/build_rootfs.sh.orig 2>/dev/null || true
 sed -i 's|^tar -xf "\$FW_SRC" -C "\$STAGE_DIR"$|python3 -I '"$ROOT"'/test/full-emulator/safe_extract.py "$FW_SRC" "$STAGE_DIR"|; s#^(cd "\$FACTORY_BASE_STAGE" \&\& tar "\${FACTORY_TAR_ARGS\[@\]}" .) | (cd "\$STAGE_DIR" \&\& tar -Uxf -)$#(cd "$FACTORY_BASE_STAGE" \&\& tar "${FACTORY_TAR_ARGS[@]}" .) | python3 -I '"$ROOT"'/test/full-emulator/safe_extract.py - "$STAGE_DIR"#' tools/build_rootfs.sh
-# Screen on VNC without the Qt window, reachable from outside the container (scripts/run-emulator.sh).
+# Screen on VNC without the Qt window, reachable from outside the container (scripts/emulator/run-emulator.sh).
 sed -i 's|^if \[\[ "\$HEADLESS" -eq 0 \]\]; then$|if [[ "$HEADLESS" -eq 0 \|\| -n "${RCD330_VNC:-}" ]]; then|; s|-vnc "127.0.0.1:\${VNC_DISPLAY}"|-vnc "${RCD330_BIND:-127.0.0.1}:${VNC_DISPLAY}"|; s|socket,id=vipctl,host=127.0.0.1,|socket,id=vipctl,host=${RCD330_BIND:-127.0.0.1},|' tools/run_rcd330.sh
 # Opt-in guest memory (RCD330_MEM=1536 → -m 1536; default stays the machine's 512 MiB). The update test
 # (test/full-emulator/update-test/emu.sh run) needs it: the whole root file system lives in RAM there.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Saves the emulated radio's screen as a PNG, through the QEMU monitor socket.
-Start the emulator with --monitor /tmp/mon.sock first (scripts/run-emulator.sh does).
+Start the emulator with --monitor /tmp/mon.sock first (scripts/emulator/run-emulator.sh does).
 usage: emulator-screenshot.py <out.png> [monitor socket]
 Needs only the Python standard library (the build container has no Pillow)."""
 import os, socket, struct, sys, time, zlib

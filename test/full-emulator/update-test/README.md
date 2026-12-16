@@ -16,11 +16,11 @@ never touched. Nothing here goes into a package.
     docker run -d -t --name rcd330-flash -v "$PWD":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
         test/full-emulator/update-test/emu.sh run
     docker logs rcd330-flash 2>&1 | tr -d '\r' | grep -a '^TEST'          # progress
-    docker exec rcd330-flash python3 -I /work/scripts/emulator-screenshot.py /tmp/s.png /tmp/mon.sock
+    docker exec rcd330-flash python3 -I /work/scripts/emulator/emulator-screenshot.py /tmp/s.png /tmp/mon.sock
     docker logs rcd330-flash > build/update-test/<name>.log 2>&1; docker rm -f rcd330-flash
 
 `emu.sh run` gives the guest 1536 MiB (`RCD330_MEM`, applied to `tools/run_rcd330.sh` by
-`scripts/build-emulator.sh`). For a second package starting from the first one's result:
+`scripts/emulator/build-emulator.sh`). For a second package starting from the first one's result:
 `docker logs rcd330-flash 2>&1 | docker run -i --rm … emu.sh state <first pkg>` (checks every file's md5
 against what the guest printed), then `emu.sh layer flash <second pkg> /work/build/update-test-state/state.tar`.
 This needs the report (`TEST END`) of the first run; it has not been used yet.
@@ -213,11 +213,11 @@ today `$C/update-state.before.tar`; every `emu.sh state … --state` overwrites 
     E=test/full-emulator/update-test/emu.sh; P=std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
     C=~/rcd330-native-emu/src/rcd330-fw/build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW     # the native cache
     G="python3 -I scripts/desk-test/guest.py --sock /tmp/rcd330-cmd.sock"                   # root shell in the radio
-    BOOT="env RCD330_MEM=1536 scripts/native-console/boot.sh --cmd-sock /tmp/rcd330-cmd.sock"
+    BOOT="env RCD330_MEM=1536 scripts/emulator/native-console/boot.sh --cmd-sock /tmp/rcd330-cmd.sock"
     cp $C/update-state.tar $C/update-state.before-quick.tar                  # to put back afterwards
     [ -f $C/seed-state.tar ] || cp $C/update-state.before.tar $C/seed-state.tar   # once; tar -tf: the two ini files only
     # 0. a state of the package under test (~3 min; needed for every new build; the Mac's build/packages must hold
-    #    the package: scripts/quick-build.sh copies it there). For W004 itself skip this and instead:
+    #    the package: scripts/build/quick-build.sh copies it there). For W004 itself skip this and instead:
     #    cp build/phase3-runs/watch-native/installed-state.tar $C/update-state.tar
     cp $C/seed-state.tar $C/update-state.tar
     UT_OPTFS=33 $E layer flash $P --state --native; $E run --stick --native   # "TEST END" after ~2 min, then:

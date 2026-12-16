@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Taps the emulated radio's touch screen at x y (screen pixels, 800x480), through QEMU's QMP socket.
-usage: emulator-tap.py <x> <y> [qmp socket]   (default /tmp/qmp.sock: scripts/run-native-emulator.sh opens it;
+usage: emulator-tap.py <x> <y> [qmp socket]   (default /tmp/qmp.sock: scripts/emulator/run-native-emulator.sh opens it;
 inside Docker, emu3.sh run does)."""
 import json, socket, sys, time
 if len(sys.argv) < 3:

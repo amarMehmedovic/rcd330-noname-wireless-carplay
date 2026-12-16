@@ -13,7 +13,7 @@ One translator per preset (the preset is read at start), chosen like on the car:
                 -> radio 100 PCM 16 kHz; 101 Opus alerts -> radio 101 PCM 48 kHz stereo; TEARDOWN 100+101 gives the
                 radio's 100 back to media; TEARDOWN 102 ends it; the microphone tone comes back as Opus
   opus-garbage  the same with broken packets mixed in: counted, the session goes on
-`opus` needs a wcpd built with `--features codecs` (scripts/build-all.sh codecs wcpd_audio); with any other wcpd
+`opus` needs a wcpd built with `--features codecs` (scripts/build/build-all.sh codecs wcpd_audio); with any other wcpd
 only the pcm scenarios run (and the opus ones are reported as skipped, not passed).
 
 usage (inside the rcd330-build image, from the repo root; ffmpeg from the distribution decodes the microphone):

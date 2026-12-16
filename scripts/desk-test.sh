@@ -50,7 +50,7 @@ done
 
 PKG=$ROOT/flash/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
 [ -f "$PKG" ] || PKG=$ROOT/build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
-[ -f "$PKG" ] || { echo "no WCPFULL package (flash/ or build/packages/): scripts/build-all.sh" >&2; exit 1; }
+[ -f "$PKG" ] || { echo "no WCPFULL package (flash/ or build/packages/): scripts/build/build-all.sh" >&2; exit 1; }
 echo "package: $(basename "$PKG") sha256 $(shasum -a 256 "$PKG" | cut -c1-16)..."
 
 # ---- 1. the dongle
@@ -87,7 +87,7 @@ EOF
 fi
 
 OUTDIR=$ROOT/build/desk-test/$(date +%Y-%m-%d_%H%M%S)
-BOOTCMD=(env RCD330_MEM=1536 "$ROOT/scripts/native-console/boot.sh" --cmd-sock "$CMDSOCK" ${USBARGS[@]+"${USBARGS[@]}"})
+BOOTCMD=(env RCD330_MEM=1536 "$ROOT/scripts/emulator/native-console/boot.sh" --cmd-sock "$CMDSOCK" ${USBARGS[@]+"${USBARGS[@]}"})
 if [ "$DRY" = 1 ]; then
     echo "dry run: would pass ${DONGLE:-no device}; boot: ${BOOTCMD[*]}"
     echo "dry run: logs would go to $OUTDIR"
@@ -154,7 +154,7 @@ trap cleanup EXIT
 trap 'exit 130' TERM
 
 # ---- 3. emulator, state, card
-[ -x "$NATIVE_DIR/src/rcd330-fw/qemu/build/qemu-system-arm" ] || { echo "native emulator not built: scripts/build-native-emulator.sh" >&2; exit 1; }
+[ -x "$NATIVE_DIR/src/rcd330-fw/qemu/build/qemu-system-arm" ] || { echo "native emulator not built: scripts/emulator/build-native-emulator.sh" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker is not running (the test layer is built in the rcd330-build image): start Docker Desktop" >&2; exit 1; }
 # The installed state: WCPFULL's files as the radio's own updater left them in a native update test (made once with
 # test/full-emulator/update-test/make_state.py from that run's console log; kept in build/desk-test/desk-state.tar,

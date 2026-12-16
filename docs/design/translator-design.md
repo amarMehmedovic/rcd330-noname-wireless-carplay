@@ -250,7 +250,7 @@ Replaced or added:
 paired phones, shared with the listen test), `WCP_AIRPLAY`/`WCP_AIRPLAY_FILE` (profile, as `--listen-only`),
 `WCP_AUDIO_FILE`/`WCP_AUDIO`/`WCP_CARD_DIR`'s `wcp-audio.txt` (audio preset, §4a).
 
-**Build:** `scripts/build-all.sh codecs wcpd_audio` builds FFmpeg 9.0.3 (`aac_fixed` only, LGPL) and libopus 1.6.1
+**Build:** `scripts/build/build-all.sh codecs wcpd_audio` builds FFmpeg 9.0.3 (`aac_fixed` only, LGPL) and libopus 1.6.1
 (BSD) from pinned, checksummed release tarballs, then `build/out/wcpd-audio` (`cargo build --features codecs`).
 Since 15 Dec 2026 both stages are in the default build and the packages ship `wcpd-audio` as `/opt/wcp/wcpd`; with
 no `wcp-audio.txt` it behaves like the plain `wcpd` (same `/info`, same session; the codec code is reached only by
@@ -887,7 +887,7 @@ Same boot and fake iPhone as above, but the translator does the radio side itsel
 **Build** (rcd330-build container):
 - `radio/vmf/build.sh` → `build/out/wcp-vmf` (links the emulator cache's own `libvmf_client.so`, so it fits the
   emulated radio exactly);
-- ARM `wcpd` from the working tree (it has `vmf.rs`): `scripts/build-all.sh wcpd`, or `test/sim/fake-iphone-rs/build.sh`
+- ARM `wcpd` from the working tree (it has `vmf.rs`): `scripts/build/build-all.sh wcpd`, or `test/sim/fake-iphone-rs/build.sh`
   once that builds the working tree.
 
 **Layer** (pass M, proposal for `emu3.sh`, not edited): install `build/out/wcp-vmf` as `/opt/phase3/wcp-vmf` and the

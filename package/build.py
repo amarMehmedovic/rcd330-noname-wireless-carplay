@@ -10,7 +10,7 @@ On the radio's flash (/opt/wcp, the root file system, where room is short: docs/
 is needed before the card test unpacks the rest: run.sh, boot.sh, busybox, plugin/ (bound early in the test boot),
 MANIFEST.sha256 and ONE compressed archive, programs.tar.xz, with every other file (modules, wcpd, hostapd, Dropbear,
 firmware, small tools) and a manifest of its own. run.sh unpacks it into a RAM disk at the start of a card test.
-wcpd (in the archive) is wcpd-audio: wcpd with the translator's audio decoders (scripts/build-all.sh codecs wcpd_audio; FFmpeg
+wcpd (in the archive) is wcpd-audio: wcpd with the translator's audio decoders (scripts/build/build-all.sh codecs wcpd_audio; FFmpeg
 aac_fixed + libopus, docs/research/audio-format-research.md §9). Without wcp-audio.txt on the card it behaves exactly like the
 plain build (build/out/wcpd, kept for tests); the build refuses a wcpd-audio without the decoders.
 The radio's own stdplus.ini is copied from your update file with only AP_VER changed, so the

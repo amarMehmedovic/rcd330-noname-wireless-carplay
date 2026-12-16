@@ -13,13 +13,13 @@ N=${1:-3}
 SETTLE=${2:-45}
 OUT=$ROOT/build/shots
 mkdir -p "$OUT"
-shot() { docker exec rcd330-emu python3 /work/scripts/emulator-screenshot.py "/tmp/$1.png" >/dev/null 2>&1
+shot() { docker exec rcd330-emu python3 /work/scripts/emulator/emulator-screenshot.py "/tmp/$1.png" >/dev/null 2>&1
          docker cp "rcd330-emu:/tmp/$1.png" "$OUT/$1.png" >/dev/null 2>&1; }
 for i in $(seq 1 "$N"); do
     docker rm -f rcd330-emu >/dev/null 2>&1 || true
     docker run -d --name rcd330-emu -p 127.0.0.1:5900:5900 -p 127.0.0.1:4444:4444 \
         -v "$ROOT":/work -v rcd330-build:/work/build -v ~/rcd330:/fw:ro rcd330-build \
-        scripts/run-emulator.sh --qmp /tmp/qmp.sock >/dev/null 2>&1
+        scripts/emulator/run-emulator.sh --qmp /tmp/qmp.sock >/dev/null 2>&1
     t=0
     until docker logs rcd330-emu 2>&1 | grep -q "eglSwapBuffers #1"; do
         sleep 5; t=$((t + 5)); [ $t -lt 400 ] || { echo "boot $i: no first frame after 400 s"; break; }

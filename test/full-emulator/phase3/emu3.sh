@@ -1,5 +1,5 @@
 #!/bin/bash
-# EMULATOR ONLY. Phase 3 test layer for the normal emulator (the one scripts/run-emulator.sh starts).
+# EMULATOR ONLY. Phase 3 test layer for the normal emulator (the one scripts/emulator/run-emulator.sh starts).
 # Takes effect at its next start. Nothing here goes into an update package. Run inside the build container.
 #
 #   emu3.sh layer [IF]     add the phase 3 test: stand-in device plug-in, cpclient, test script;
@@ -16,12 +16,12 @@
 #   emu3.sh layer none     back to the stock radio (same as hmi-screen/apply.sh none)
 #   P3_ID=<firmware id> emu3.sh prepare|layer|run   the same on a separate test radio instead
 #
-# Native Mac emulator (scripts/run-native-emulator.sh; docs/dev/NATIVE-EMULATOR.md), run these on the Mac, not in
+# Native Mac emulator (scripts/emulator/run-native-emulator.sh; docs/dev/NATIVE-EMULATOR.md), run these on the Mac, not in
 # the container (NATIVE=1 instead of --native works too):
 #   P3_PASSES=M emu3.sh layer lo --native   builds the layer in the rcd330-build container as above, then stacks it
 #                                           on the native cache's rootfs.base.cpio.gz (the Docker cache is untouched)
 #   emu3.sh layer none --native             back to the plain native rootfs (no Docker needed)
-#   emu3.sh run --native [options]          scripts/run-native-emulator.sh with 1024 MiB and QMP on /tmp/qmp.sock
+#   emu3.sh run --native [options]          scripts/emulator/run-native-emulator.sh with 1024 MiB and QMP on /tmp/qmp.sock
 #
 # In the test boot the stock CarPlay start (start_carplay.sh: iap2d, carplayd, carplay_App) is
 # replaced by a no-op, and launch.sh starts /opt/phase3/phase3.sh, which starts carplayd by hand
@@ -44,7 +44,7 @@ if [ "${NATIVE:-0}" = 1 ] && [ -z "${NATIVE_CACHE:-}" ]; then
     [ "$ID" = "$NATIVE_ID" ] || { echo "--native: only the normal radio (no P3_ID)" >&2; exit 1; }
     case "${1:-}" in
     layer) if [ "${2:-}" = none ]; then native_none; else native_in_docker test/full-emulator/phase3/emu3.sh layer "${2:-lo}"; fi ;;
-    run) shift; RCD330_MEM=${RCD330_MEM:-1024} exec "$ROOT/scripts/run-native-emulator.sh" "$@" ;;
+    run) shift; RCD330_MEM=${RCD330_MEM:-1024} exec "$ROOT/scripts/emulator/run-native-emulator.sh" "$@" ;;
     *) echo "--native: layer [IF|none] or run" >&2; exit 1 ;;
     esac
     exit 0
@@ -53,7 +53,7 @@ cd "$E"
 
 case "${1:-}" in
 prepare)
-    [ "$ID" != std_plus_pss-6.5inch_5614_VW_PQ_ROW ] || { echo "the normal radio is prepared by scripts/build-emulator.sh" >&2; exit 1; }
+    [ "$ID" != std_plus_pss-6.5inch_5614_VW_PQ_ROW ] || { echo "the normal radio is prepared by scripts/emulator/build-emulator.sh" >&2; exit 1; }
     ln -sf "$(readlink original-fw/std_plus_pss-6.5inch_5614_VW_PQ_ROW.tar)" "original-fw/$ID.tar"
     BUSYBOX_BIN="$B/busybox-full-emulator/busybox" ./tools/build_rootfs.sh --fw "original-fw/$ID.tar" >/dev/null
     cp "$C/rootfs.cpio.gz" "$C/rootfs.base.cpio.gz"
@@ -134,7 +134,7 @@ layer)
     if [ -f "$B/out/wcpd-audio" ]; then
         install -m 755 "$B/out/wcpd-audio" "$O/layer/opt/phase3/wcpd-audio"
         mkdir -p "$O/layer/opt/phase3/audio"; cp "$ROOT"/test/sim/audio/*.au "$O/layer/opt/phase3/audio/"
-    else echo "note: no build/out/wcpd-audio (scripts/build-all.sh codecs wcpd_audio); P3_AUDIO will not work" >&2; fi
+    else echo "note: no build/out/wcpd-audio (scripts/build/build-all.sh codecs wcpd_audio); P3_AUDIO will not work" >&2; fi
     if [ -f "$B/plugin/wcpdev.so" ] && [ -f "$B/plugin/wcpbind" ]; then
         mkdir -p "$O/layer/opt/wcp/plugin"
         install -m 755 "$B/plugin/wcpdev.so" "$B/plugin/wcpbind" "$ROOT/plugin/wcp-radio-hook.sh" "$O/layer/opt/wcp/plugin/"

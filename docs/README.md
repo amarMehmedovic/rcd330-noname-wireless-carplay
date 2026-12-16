@@ -16,6 +16,7 @@
 | Page | What |
 |---|---|
 | [DEVELOPING.md](dev/DEVELOPING.md) | Developer guide: layout, flash budget, conventions |
+| [REPO-LAYOUT.md](dev/REPO-LAYOUT.md) | Every folder and file in the repository, and what it is |
 | [BUILDING.md](dev/BUILDING.md) | Building everything |
 | [SETUP-MAC.md](dev/SETUP-MAC.md) | Setting up a Mac (Apple silicon) |
 | [NATIVE-EMULATOR.md](dev/NATIVE-EMULATOR.md) | The whole-radio emulator on the Mac, with USB passthrough |

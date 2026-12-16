@@ -281,7 +281,7 @@ iAP2 link closes is **[I, likely]**: today the translator already tunnels iAP2 o
 
 So 5614 works with the model as it is. Only SPP has to be added.
 
-**To add (2–4 days, as a patch in `scripts/patches/`, applied by the native build):**
+**To add (2–4 days, as a patch in `scripts/emulator/patches/`, applied by the native build):**
 - the authorise request for the SPP service (and checking `bt`'s accept);
 - SPP "link up/down" events;
 - data events from a host socket (a fake iPhone);
@@ -299,7 +299,7 @@ The fake iPhone (`test/sim/fake-iphone-rs`) needs a socket transport instead of 
 | C3 | `mfid` client | `radio/mfi/wcp-mfi.c`, `radio/mfi/build.sh`, `wcpd/src/mfi.rs` (backend switch) | ~150 lines C + 60 Rust; 1–2 days | radio's chip library (linked at build, never shipped) | emulator with a stand-in chip service; real signature only at the car |
 | C4 | `wcp-vmf` limits | `radio/vmf/wcp-vmf.c` | ~30 lines; ½ day | – | existing phase-3 passes plus a 1012-byte round trip |
 | C5 | Package + `launch.sh` | `package/after_install.sh` / `full_after.sh` (two gated lines around the power-manager line), `package/after_remove.sh`, `package/run.sh` (`wcp-bt.txt`, Alps marker on boot 1, no dongle Bluetooth in Alps mode, log `wcp-alps.txt`), `package/boot.sh` (consume marker), `MANIFEST.sha256` | 2–3 days | C1, C2 | `package/rehearse.sh` new checks (stock bytes after undo, `/bin/sh -n`, Phones on/off in every order, reflash); native updater: WCPFULL install + WCPREMOVE → stock md5 |
-| C6 | Emulator Alps SPP | `scripts/patches/qemu-alps-spp.patch`, socket bridge for the fake iPhone | 2–4 days + 1 | – | 5614 `bt` accepts SPP, `media` hooked/unhooked, `p3 alps-*` passes |
+| C6 | Emulator Alps SPP | `scripts/emulator/patches/qemu-alps-spp.patch`, socket bridge for the fake iPhone | 2–4 days + 1 | – | 5614 `bt` accepts SPP, `media` hooked/unhooked, `p3 alps-*` passes |
 
 Package rules ([DEVELOPING.md](../dev/DEVELOPING.md) §6) all hold:
 - WCPFULL stays the only install package;

@@ -1,6 +1,6 @@
 # flash/: the files you put on the USB stick
 
-This folder is ignored by git (only this README is tracked). `scripts/build-all.sh` copies the finished
+This folder is ignored by git (only this README is tracked). `scripts/build/build-all.sh` copies the finished
 update packages here, with their checksums in `SHA256SUMS`. They are built from your own radio update file,
 so **never commit or share them**.
 

@@ -1,6 +1,6 @@
 # Building
 
-Done on Ubuntu (x86-64) with the distribution's ARM cross compiler. Run `scripts/fetch-deps.sh` first.
+Done on Ubuntu (x86-64) with the distribution's ARM cross compiler. Run `scripts/build/fetch-deps.sh` first.
 
 ## Toolchain
 
@@ -41,11 +41,11 @@ imported CRC matches the radio.
 - hostapd 2.10: `userland/hostapd.config` as `hostapd/.config`, `make SYSROOT=$SYSROOT CC=$SYSROOT/bin/musl-gcc hostapd`.
 - busybox 1.36.1: `userland/busybox.config`, `make CC=$SYSROOT/bin/musl-gcc CROSS_COMPILE=arm-linux-gnueabi- busybox`.
 - Dropbear 2026.95 (SSH for the debugging rounds, docs/car/WCPFULL-STEPS.md "SSH"): the official release tarball
-  (`scripts/fetch-deps.sh dropbear`, SHA-256 pinned, signature checked once), `patch -p1 <
+  (`scripts/build/fetch-deps.sh dropbear`, SHA-256 pinned, signature checked once), `patch -p1 <
   userland/dropbear-keydir-perms.patch`, `userland/dropbear-localoptions.h` as `localoptions.h`, then
   `./configure --host=arm-linux-gnueabi CC=$SYSROOT/bin/musl-gcc --enable-static --disable-zlib --disable-openpty …`
   (`--disable-openpty` matters: the radio's kernel has no /dev/ptmx, only two old BSD ptys) and
-  `make PROGRAMS="dropbear dropbearkey" MULTI=1` → `dropbearmulti` (`scripts/build-all.sh dropbear`).
+  `make PROGRAMS="dropbear dropbearkey" MULTI=1` → `dropbearmulti` (`scripts/build/build-all.sh dropbear`).
 - `tools/rtk-btfw`, `tools/wcp-eject`: `$SYSROOT/bin/musl-gcc -march=armv7-a -static -Os -s -o … ….c`.
 - Realtek Bluetooth firmware: `rtl_bt/rtl8821c_fw.bin` and `rtl8821c_config.bin` from linux-firmware.
 - wcpd:

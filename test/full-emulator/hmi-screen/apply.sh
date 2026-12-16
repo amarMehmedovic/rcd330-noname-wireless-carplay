@@ -1,7 +1,7 @@
 #!/bin/bash
 # Emulator only. Adds files for the 5614 screen work to the emulator's initramfs as a second cpio
 # layer (the kernel unpacks both), on top of the untouched rootfs.base.cpio.gz that
-# scripts/build-emulator.sh keeps. Nothing here goes into an update package.
+# scripts/emulator/build-emulator.sh keeps. Nothing here goes into an update package.
 #
 #   test/full-emulator/hmi-screen/apply.sh diag     # + hmi_diag.so (prints why hmi does not redraw; needs the
 #                                                    # gitignored build/re/hmi-screen/hmi_diag_5614.h; a plain docker
@@ -18,7 +18,7 @@
 #   test/full-emulator/hmi-screen/apply.sh label    # /pss1/stdplus.ini says 5614-WCPT (name test)
 #   test/full-emulator/hmi-screen/apply.sh none     # back to the plain emulator rootfs
 #
-# Run inside the build container, after scripts/build-emulator.sh.
+# Run inside the build container, after scripts/emulator/build-emulator.sh.
 #
 # Native Mac emulator (docs/dev/NATIVE-EMULATOR.md): run on the Mac with --native (or NATIVE=1), e.g.
 #   test/full-emulator/hmi-screen/apply.sh none --native    # plain native rootfs (no Docker needed)
@@ -39,7 +39,7 @@ B=$ROOT/build
 C=$B/emulator/rcd330-fw/build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW
 L=$B/fwlib/lib
 O=$B/hmi-screen
-[ -f "$C/rootfs.base.cpio.gz" ] || { echo "run scripts/build-emulator.sh first" >&2; exit 1; }
+[ -f "$C/rootfs.base.cpio.gz" ] || { echo "run scripts/emulator/build-emulator.sh first" >&2; exit 1; }
 rm -rf "$O" && mkdir -p "$O/layer/opt/lib" "$O/layer/etc"
 
 # The emulator's init sets LD_PRELOAD itself (/etc/profile is not read), so extra libraries go in

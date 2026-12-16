@@ -2,12 +2,12 @@
 # Builds the whole-radio emulator (dmaniaa's QEMU fork: qemu-system-arm -M rcd330 + qemu-system-rh850)
 # natively on an Apple Silicon Mac, with USB host passthrough (libusb). See docs/dev/NATIVE-EMULATOR.md.
 #
-# Sources and the prepared radio files come out of the Docker volume rcd330-build (scripts/build-emulator.sh
+# Sources and the prepared radio files come out of the Docker volume rcd330-build (scripts/emulator/build-emulator.sh
 # must have run there once). Everything lands in ~/rcd330-native-emu (outside this repository: it holds
 # the radio's firmware files, which must never be committed).
 #
-#   scripts/build-native-emulator.sh            # copy (first time only), configure, build
-#   scripts/build-native-emulator.sh --recopy   # copy sources and radio files from the volume again
+#   scripts/emulator/build-native-emulator.sh            # copy (first time only), configure, build
+#   scripts/emulator/build-native-emulator.sh --recopy   # copy sources and radio files from the volume again
 #   --force: compile even while the Docker emulator (rcd330-emu) runs (it starves it; normally refused)
 #   RCD330_NATIVE_DIR=<dir>          build somewhere else (default ~/rcd330-native-emu; the run scripts honour it too)
 #   RCD330_VOLUME_EMULATOR=<folder>  copy from that folder of the volume instead of emulator (e.g. emulator-next,
@@ -79,7 +79,7 @@ open(p, 'w').write(s.replace(old, new, 1))
 EOF
 fi
 
-# 4b. Our QEMU fixes (scripts/patches/qemu-*.patch). Since qemu-rcd330 95c4ccd8a3 (dmaniaa merged them, 15 Dec 2026)
+# 4b. Our QEMU fixes (scripts/emulator/patches/qemu-*.patch). Since qemu-rcd330 95c4ccd8a3 (dmaniaa merged them, 15 Dec 2026)
 #     both are upstream, so with a current checkout every patch is skipped; the files stay for older checkouts.
 #     Per patch: reverse dry-run passes -> already in, skip; forward dry-run passes -> apply; neither, but the
 #     marker is in the source (an older or upstream-edited version of the same fix) -> skip with a note;
@@ -125,4 +125,4 @@ if [ ! -f "$B/build.ninja" ]; then
 fi
 ninja -C "$B" -j4 qemu-system-arm qemu-system-rh850
 "$B/qemu-system-arm" --version | head -1
-echo "Ready. Start with: scripts/run-native-emulator.sh"
+echo "Ready. Start with: scripts/emulator/run-native-emulator.sh"

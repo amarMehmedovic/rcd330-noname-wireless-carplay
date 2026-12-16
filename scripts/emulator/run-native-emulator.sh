@@ -1,13 +1,13 @@
 #!/bin/bash
-# Runs the whole radio in the emulator natively on the Mac (after scripts/build-native-emulator.sh).
+# Runs the whole radio in the emulator natively on the Mac (after scripts/emulator/build-native-emulator.sh).
 # Console on this terminal (type into the radio's shell), screen on VNC 127.0.0.1:5900, VIP control
-# port 127.0.0.1:4444, QEMU monitor on /tmp/mon.sock (scripts/emulator-screenshot.py works with it), QMP on
-# /tmp/qmp.sock (scripts/emulator-tap.py; another path with --qmp <sock>).
+# port 127.0.0.1:4444, QEMU monitor on /tmp/mon.sock (scripts/emulator/emulator-screenshot.py works with it), QMP on
+# /tmp/qmp.sock (scripts/emulator/emulator-tap.py; another path with --qmp <sock>).
 #
-#   scripts/run-native-emulator.sh                          # plain boot
-#   scripts/run-native-emulator.sh --usb-host 0bda:c820     # + give the Mac's USB device 0bda:c820 to the radio
-#   scripts/run-native-emulator.sh --dry-run                # print the QEMU command lines only
-#   scripts/run-native-emulator.sh --keep-vip-state         # keep the VIP's saved settings from the last boot
+#   scripts/emulator/run-native-emulator.sh                          # plain boot
+#   scripts/emulator/run-native-emulator.sh --usb-host 0bda:c820     # + give the Mac's USB device 0bda:c820 to the radio
+#   scripts/emulator/run-native-emulator.sh --dry-run                # print the QEMU command lines only
+#   scripts/emulator/run-native-emulator.sh --keep-vip-state         # keep the VIP's saved settings from the last boot
 #
 # --usb-host may be repeated; the device may also be plugged in after the start (QEMU attaches it when it
 # appears). Other options go to upstream tools/run_rcd330.sh (e.g. --sd <img>, --usb <img>).
@@ -19,7 +19,7 @@ R=$W/src/rcd330-fw
 MON=${RCD330_MONITOR:-/tmp/mon.sock}
 QMP=${RCD330_QMP:-/tmp/qmp.sock}
 FW=$R/original-fw/std_plus_pss-6.5inch_5614_VW_PQ_ROW.tar
-[ -x "$R/qemu/build/qemu-system-arm" ] || { echo "run scripts/build-native-emulator.sh first" >&2; exit 1; }
+[ -x "$R/qemu/build/qemu-system-arm" ] || { echo "run scripts/emulator/build-native-emulator.sh first" >&2; exit 1; }
 
 EXTRA=""
 NHOST=0
@@ -68,7 +68,7 @@ C=$R/build/cache/std_plus_pss-6.5inch_5614_VW_PQ_ROW
 if [ "$DRY" = 0 ] && [ "$KEEPVIP" = 0 ] && [ -f "$C/vip_dflash.bin.orig" ]; then
     cp "$C/vip_dflash.bin.orig" "$C/vip_dflash.bin"
 fi
-# Same as scripts/run-emulator.sh: keep stdin for QEMU (<&0) so typing reaches the radio's console (upstream has
+# Same as scripts/emulator/run-emulator.sh: keep stdin for QEMU (<&0) so typing reaches the radio's console (upstream has
 # had the <&0 itself since rcd330-fw ae7adf5; the first edit then matches nothing and changes nothing).
 # Second edit: RCD330_EXTRA_ARGS (word-split, no spaces inside an argument) is added to the QEMU command.
 sed -e 's|^\( *\)"\${QEMU_CMD\[@\]}" &$|\1"${QEMU_CMD[@]}" <\&0 \&|' \

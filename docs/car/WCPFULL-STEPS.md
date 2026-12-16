@@ -9,7 +9,7 @@ dongle (Wi-Fi, Bluetooth pairing, wireless CarPlay). A test **without** the dong
 (see "Load log").
 
 Package: `std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar`. It is the **only install package** of this project
-(owner's decision, 15 Dec 2026). You build it on your machine from your own 5614 update file (`scripts/build-all.sh`
+(owner's decision, 15 Dec 2026). You build it on your machine from your own 5614 update file (`scripts/build/build-all.sh`
 puts it in the git-ignored `flash/` folder, with its line in `SHA256SUMS`). Do not share it.
 
 ## Only for radios already on 5614: check this first

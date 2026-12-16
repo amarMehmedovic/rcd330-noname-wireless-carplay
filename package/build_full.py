@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds WCPFULL, the only install package: the radio's whole 5614 update (your own update file, every flag and
 folder as it is) plus the wireless files and launch.sh lines, with the version mark 5614-W<build number> (from
-package/WCPFULL_BUILD, raised only by scripts/bump-build.sh). See
+package/WCPFULL_BUILD, raised only by scripts/build/bump-build.sh). See
 docs/car/WCPFULL-STEPS.md. WCPTEST8 is only the build intermediate its opt/wcp and install steps are taken from.
 
 Input check first: the update file must be a whole 5614 6.5" VW PQ ROW update (config.txt, opt/stdplus.ini,
@@ -234,7 +234,7 @@ print('flash footprint: %s KiB; needed with the margin: %d KiB (measured free on
       % (fill['@PAYLOAD_KB@'], int(fill['@PAYLOAD_KB@']) + 24576))
 # The build number (package/WCPFULL_BUILD, first line, 3 digits): the version mark 5614-W<nnn> in System information.
 # Never raised here; the file's second line records the payload first built under that number, and a different
-# payload gets a loud warning (raise the number with scripts/bump-build.sh before such a build goes to the owner).
+# payload gets a loud warning (raise the number with scripts/build/bump-build.sh before such a build goes to the owner).
 BF = os.path.join(here, 'WCPFULL_BUILD')
 bl = open(BF).read().split('\n')
 BUILD = bl[0].strip()
@@ -254,7 +254,7 @@ if not rec:
     print('build number W%s: payload %s recorded' % (BUILD, PAYLOAD[:16]))
 elif rec[0] != PAYLOAD:
     print('!' * 100 + '\nWARNING: the payload differs from the one first built as W%s (%s..., now %s...). If this build goes '
-          'to the owner, run scripts/bump-build.sh first.\n' % (BUILD, rec[0][:16], PAYLOAD[:16]) + '!' * 100)
+          'to the owner, run scripts/build/bump-build.sh first.\n' % (BUILD, rec[0][:16], PAYLOAD[:16]) + '!' * 100)
 else:
     print('build number W%s (same payload as first built)' % BUILD)
 print('version mark: 5614-W%s' % BUILD)

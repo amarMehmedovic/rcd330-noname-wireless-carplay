@@ -39,7 +39,7 @@ How claims are marked:
 | **[I]** | Inferred, or an estimate; nobody has seen it |
 
 "Reference" means the external project [lvalen91/carplayd](https://github.com/lvalen91/carplayd), cloned by
-`scripts/fetch-deps.sh` into the gitignored `carplayd/`; paths like `docs/…` in "[S: reference …]" are inside it.
+`scripts/build/fetch-deps.sh` into the gitignored `carplayd/`; paths like `docs/…` in "[S: reference …]" are inside it.
 It is used as a protocol reference only. Its branch `legacy` docs are read with `git -C carplayd show origin/legacy:docs/<file>`.
 Its reverse-engineering of iOS is someone else's work and has open contradictions (end of §3).
 
@@ -357,7 +357,7 @@ Two outcomes:
 
 **Emulator [E]:** `build/phase3-runs/run11.log`, `manual.log`; `docs/design/phase3-airplay-server.md` §5.2, §10.
 
-**Reference repo** ([lvalen91/carplayd](https://github.com/lvalen91/carplayd), external; `scripts/fetch-deps.sh` clones it
+**Reference repo** ([lvalen91/carplayd](https://github.com/lvalen91/carplayd), external; `scripts/build/fetch-deps.sh` clones it
 into the gitignored `carplayd/`):
 - legacy docs 12 §7.0, 13, 17, 18, 20, 27 §3/§6, 36, 40, 47 §3, 49, 53;
 - main docs 14, 16, 19;
@@ -412,10 +412,10 @@ Every value is checked; anything else is logged and ignored.
 | Opus decode + encode (100/101, mic) | **libopus 1.6.1**, `--enable-fixed-point --disable-intrinsics` | BSD-3-Clause | One library for both directions. Fixed point. Its ARM EDSP/media assembly is inline; its NEON assembly is chosen at run time (RTCD, `/proc/cpuinfo`). It has 44 NEON instructions, all behind that check. |
 | AAC-ELD | — | — | not built (fdk-aac, see above) |
 
-- Sources: `scripts/fetch-deps.sh codecs`, from ffmpeg.org and downloads.xiph.org.
+- Sources: `scripts/build/fetch-deps.sh codecs`, from ffmpeg.org and downloads.xiph.org.
   - FFmpeg: sha256 `ca9648b3…`; its gpg signature was checked once against FFmpeg's release key.
   - Opus: sha256 `6ffcb593…`, matching xiph's SHA256SUMS.
-- Build: `scripts/build-all.sh codecs wcpd_audio`, host and ARM (musl, armv7-a, static).
+- Build: `scripts/build/build-all.sh codecs wcpd_audio`, host and ARM (musl, armv7-a, static).
   - Output: `build/out/wcpd-audio` (`cargo --features codecs`).
   - Since 15 Dec 2026 both stages are in the default run, and the packages ship `wcpd-audio` as `/opt/wcp/wcpd`
     (§9.8). The plain `wcpd` (stage `wcpd`) is still built, for tests.

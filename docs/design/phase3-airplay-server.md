@@ -8,7 +8,7 @@ Markers:
 - **[V]** read in the radio's code (static reading, nothing run).
 - **[I]** inferred.
 - **[P]** public knowledge or the `vendor/ncm_carplayd/receiver_core` code of
-  [lvalen91/carplayd](https://github.com/lvalen91/carplayd) (an external project; `scripts/fetch-deps.sh` clones it
+  [lvalen91/carplayd](https://github.com/lvalen91/carplayd) (an external project; `scripts/build/fetch-deps.sh` clones it
   into the gitignored `carplayd/`), not checked against these binaries.
 
 Read `phase3-device-plugin.md` first. It explains how `carplayd` gets to `startServer`.

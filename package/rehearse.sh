@@ -38,14 +38,14 @@
 #   report    WCPFULL's read-only system report in wcp-install.txt
 # Groups: run = watch archive diag realbin wifi ssh nodongle length standby; wcpfull = install full space report.
 #   docker run ... -e RONLY="run boot" ... sh package/rehearse.sh
-# PKG=<folder> takes every package from there (default build/packages; scripts/quick-build.sh points it at its
+# PKG=<folder> takes every package from there (default build/packages; scripts/build/quick-build.sh points it at its
 # staging folder); P8, PF, PR name single packages. Each section's time is printed at the end.
 set -u
 FW=${FW:-$(ls /fw/*5614*.tar | head -n1)}
 PKG=${PKG:-build/packages}
 P8=${P8:-$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPTEST8.tar}      # build intermediate only
 PF=${PF:-$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar}
-[ -f $PF ] || { echo "FAIL no $PF (scripts/build-all.sh package)"; exit 1; }
+[ -f $PF ] || { echo "FAIL no $PF (scripts/build/build-all.sh package)"; exit 1; }
 # RSHELL=<busybox> (opt-in): our scripts run under that busybox's sh, with its applets as the commands (e.g. the
 # radio's own version, 1.20.2, built from source: build/bb120/src/busybox-1.20.2/busybox). The stand-in programs
 # keep the default busybox (OBBX). Default: unchanged.

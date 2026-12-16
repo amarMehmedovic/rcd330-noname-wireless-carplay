@@ -12,7 +12,7 @@ are built by each user from their own radio update file and must not be shared.
 | Origin | Licence | Used in |
 |---|---|---|
 | **wcp** from [mofman/vw-rcd330-desay-b-version-air](https://github.com/mofman/vw-rcd330-desay-b-version-air) (wireless CarPlay for the Desay RCD 330) | GPL-3.0 | `wcpd` started as a port of it: `main.rs`, `bt.rs`, `session.rs`, `proto.rs`, `control.rs`, `ui.rs`, `phones.rs`, `ssp_agent.rs` (marked in their first lines), and `tools/rtk-btfw/`, `tools/wcp-eject/`. All modified for this radio. Other files of the first `wcpd` (`hci.rs`, `mfi.rs`) may also carry code from it |
-| [lvalen91/carplayd](https://github.com/lvalen91/carplayd) | Public domain (Unlicense-style dedication) | `wcpd/src/ssp_agent.rs` originally comes from it (via wcp). At build time, `scripts/fetch-deps.sh` clones it (pinned commit) into the gitignored `carplayd/`: `wcpd` links its iAP2 library (`carplay-iap2-core`) and compiles three of its Bluetooth modules (`bt_bringup.rs`, `rfcomm.rs`, `sdp_server.rs`). Several docs cite its code as a protocol reference |
+| [lvalen91/carplayd](https://github.com/lvalen91/carplayd) | Public domain (Unlicense-style dedication) | `wcpd/src/ssp_agent.rs` originally comes from it (via wcp). At build time, `scripts/build/fetch-deps.sh` clones it (pinned commit) into the gitignored `carplayd/`: `wcpd` links its iAP2 library (`carplay-iap2-core`) and compiles three of its Bluetooth modules (`bt_bringup.rs`, `rfcomm.rs`, `sdp_server.rs`). Several docs cite its code as a protocol reference |
 | Linux kernel (`include/linux/compiler-gcc4.h`) | GPL-2.0 | `kernel/patches/compiler-gcc9.h` is an adapted copy, so the 3.0 kernel builds with GCC 9 |
 | Linux kernel (`drivers/bluetooth/btrtl.c`) | see that file in the kernel sources | `tools/rtk-btfw/rtk_btfw.c` follows its firmware selection and download steps |
 
@@ -22,13 +22,13 @@ are built by each user from their own radio update file and must not be shared.
 |---|---|---|
 | `kernel/patches/0*.patch` | Linux 3.0.35 (boundarydevices/linux-imx6, `imx_3.0.35_4.1.0`) | GPL-2.0, as the kernel ([kernel/patches/README.md](kernel/patches/README.md)) |
 | `kernel/patches/10-rtl8821cu-for-linux-3.0.patch` | Realtek RTL8821CU driver ([axiomware/RTL8821CU_driver_v5.8.1](https://github.com/axiomware/RTL8821CU_driver_v5.8.1)) | GPL-2.0, as the driver |
-| `scripts/patches/qemu-*.patch` | QEMU (dmaniaa's fork [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330)) | GPL-2.0-or-later, as QEMU ([scripts/patches/README.md](scripts/patches/README.md)) |
+| `scripts/emulator/patches/qemu-*.patch` | QEMU (dmaniaa's fork [qemu-rcd330](https://github.com/dmaniaa/qemu-rcd330)) | GPL-2.0-or-later, as QEMU ([scripts/emulator/patches/README.md](scripts/emulator/patches/README.md)) |
 | `userland/dropbear-keydir-perms.patch`, `userland/dropbear-localoptions.h` | Dropbear SSH 2026.95 | MIT, as Dropbear |
 | `userland/*.config` | build configurations for busybox, hostapd, wpa_supplicant | configuration files for those projects |
 
 ## Built from source and shipped in the update packages (not in this repository)
 
-These are downloaded from their official sources by `scripts/fetch-deps.sh` (versions and checksums pinned there)
+These are downloaded from their official sources by `scripts/build/fetch-deps.sh` (versions and checksums pinned there)
 and built inside the build container. Anyone who distributes a built package must also offer the corresponding
 sources, as these licences require.
 
@@ -48,7 +48,7 @@ sources, as these licences require.
 
 ## Audio decoders: exact sources and build settings
 
-The `wcpd` in the packages (`/opt/wcp/wcpd`, built as `build/out/wcpd-audio` by `scripts/build-all.sh codecs
+The `wcpd` in the packages (`/opt/wcp/wcpd`, built as `build/out/wcpd-audio` by `scripts/build/build-all.sh codecs
 wcpd_audio`) statically links FFmpeg's fixed-point AAC decoder and libopus, through the small C file
 `wcpd/codec/wcp_codec.c` (this project, GPL-3.0). No fdk-aac and no other GPL-incompatible code is in it.
 
@@ -57,8 +57,8 @@ wcpd_audio`) statically links FFmpeg's fixed-point AAC decoder and libopus, thro
 | FFmpeg 9.0.3 | https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz (release signature checked once with FFmpeg's release key FCF986EA15E6E293A5644F10B4322F04D67658D8) | `ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da` |
 | libopus 1.6.1 | https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz | `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1` |
 
-`scripts/fetch-deps.sh codecs` downloads and checks both. No source file of either is changed. Build settings
-(`stage_codecs` in `scripts/build-all.sh`; the radio build uses the musl cross compiler with `-march=armv7-a -marm -O2`):
+`scripts/build/fetch-deps.sh codecs` downloads and checks both. No source file of either is changed. Build settings
+(`stage_codecs` in `scripts/build/build-all.sh`; the radio build uses the musl cross compiler with `-march=armv7-a -marm -O2`):
 
 ```
 opus:   ./configure --host=arm-linux-gnueabi --enable-fixed-point --disable-shared --enable-static \

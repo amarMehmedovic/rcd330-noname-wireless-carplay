@@ -1,7 +1,7 @@
 #!/bin/bash
-# Native emulator for scripted runs (Claude): scripts/run-native-emulator.sh on its own pty, console appended to
+# Native emulator for scripted runs (Claude): scripts/emulator/run-native-emulator.sh on its own pty, console appended to
 # ${RCD330_NATIVE_DIR:-~/rcd330-native-emu}/run/console.log (the previous log is kept as console.log.prev), typing
-# through run/in.fifo (scripts/native-console/type.py). Arguments go to run-native-emulator.sh. Blocks until the
+# through run/in.fifo (scripts/emulator/native-console/type.py). Arguments go to run-native-emulator.sh. Blocks until the
 # emulator ends (start it in the background). Stop: printf 'quit\n' | nc -U /tmp/mon.sock
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Runs the whole radio in the emulator (after scripts/build-emulator.sh), inside the build container,
+# Runs the whole radio in the emulator (after scripts/emulator/build-emulator.sh), inside the build container,
 # with the screen on VNC port 5900 and the VIP control port 4444 open to the Mac, and the QEMU
-# monitor on /tmp/mon.sock (for scripts/emulator-screenshot.py). Start the container with
+# monitor on /tmp/mon.sock (for scripts/emulator/emulator-screenshot.py). Start the container with
 #   -p 127.0.0.1:5900:5900 -p 127.0.0.1:4444:4444
 set -euo pipefail
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT/build/emulator/rcd330-fw"
 rm -f /tmp/mon.sock
 # The upstream script starts QEMU with "&" from a non-interactive shell, so bash gives it /dev/null as stdin

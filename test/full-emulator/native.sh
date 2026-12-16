@@ -1,5 +1,5 @@
 # EMULATOR ONLY. Sourced by phase3/emu3.sh and hmi-screen/apply.sh: puts their test layer on the native Mac
-# emulator (scripts/run-native-emulator.sh) instead of the Docker volume's emulator.
+# emulator (scripts/emulator/run-native-emulator.sh) instead of the Docker volume's emulator.
 #
 # How: on the Mac, "--native" (or NATIVE=1) runs the same script again in the rcd330-build container (the cross
 # compiler lives there), with the native cache folder mounted at /native-cache. The container builds the layer as
@@ -23,7 +23,7 @@ native_check_free() {
         echo "a native emulator (qemu-system-arm/rh850) is running; stop it first (NATIVE_FORCE=1 to override)" >&2
         exit 1
     fi
-    [ -f "$NATIVE_HOST_CACHE/rootfs.base.cpio.gz" ] || { echo "no $NATIVE_HOST_CACHE/rootfs.base.cpio.gz (scripts/build-native-emulator.sh)" >&2; exit 1; }
+    [ -f "$NATIVE_HOST_CACHE/rootfs.base.cpio.gz" ] || { echo "no $NATIVE_HOST_CACHE/rootfs.base.cpio.gz (scripts/emulator/build-native-emulator.sh)" >&2; exit 1; }
 }
 
 # Mac side: back to the plain rootfs.
@@ -63,7 +63,7 @@ native_in_docker() {
 native_stack() {   # <volume base> <layer.cpio.gz>
     cmp -s "$1" "$NATIVE_CACHE/rootfs.base.cpio.gz" || {
         echo "the native rootfs.base.cpio.gz differs from the Docker volume's; rebuild the native copy" \
-             "(scripts/build-native-emulator.sh --recopy) before using a layer built here" >&2; exit 1; }
+             "(scripts/emulator/build-native-emulator.sh --recopy) before using a layer built here" >&2; exit 1; }
     cat "$NATIVE_CACHE/rootfs.base.cpio.gz" "$2" > "$NATIVE_CACHE/rootfs.cpio.gz.tmp"
     mv "$NATIVE_CACHE/rootfs.cpio.gz.tmp" "$NATIVE_CACHE/rootfs.cpio.gz"
     touch "$NATIVE_CACHE/rootfs.cpio.gz"

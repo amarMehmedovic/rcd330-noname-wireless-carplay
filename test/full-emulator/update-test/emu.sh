@@ -1,7 +1,7 @@
 #!/bin/bash
 # EMULATOR ONLY. Update tests with the radio's own updater. Nothing here goes into an update package.
 #
-# Docker (inside the build container): a second, separate emulated radio, so the normal one (scripts/run-emulator.sh)
+# Docker (inside the build container): a second, separate emulated radio, so the normal one (scripts/emulator/run-emulator.sh)
 # is never touched: its own firmware name (..._T), so its own cache folder, initramfs and VIP flash file.
 #
 #   emu.sh prepare                 build the test radio's file system (once, a few minutes)
@@ -45,7 +45,7 @@
 #                                  cache (scripts/desk-test.sh); UT_CARDKB=<KiB> card size (default 2048);
 #                                  UT_STATE=<file> another state file of the native cache than update-state.tar
 #                                  UT_CARDMOUNT=shim: our RAM disk's mount is left to the emulator's shim (not mounted)
-#   emu.sh run [--stick] --native  RCD330_MEM=1536 scripts/native-console/boot.sh [--usb <native cache>/update-stick.img]
+#   emu.sh run [--stick] --native  RCD330_MEM=1536 scripts/emulator/native-console/boot.sh [--usb <native cache>/update-stick.img]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 HERE=$ROOT/test/full-emulator/update-test
@@ -82,7 +82,7 @@ if [ "${NATIVE:-0}" = 1 ] && [ -z "${NATIVE_CACHE:-}" ]; then   # Mac side
         else python3 -I "$HERE/make_state.py" "$PK/$N" "$NATIVE_HOST_CACHE/update-state.tar" < "${3:-$NATIVE_DIR/run/console.log}"; fi ;;
     "run "*)
         U=; [ "$STICK" = 0 ] || U="--usb $NATIVE_HOST_CACHE/update-stick.img"
-        RCD330_MEM=${RCD330_MEM:-1536} exec "$ROOT/scripts/native-console/boot.sh" $U ;;
+        RCD330_MEM=${RCD330_MEM:-1536} exec "$ROOT/scripts/emulator/native-console/boot.sh" $U ;;
     *) sed -n 2,30p "$0"; exit 1 ;;
     esac
     exit 0

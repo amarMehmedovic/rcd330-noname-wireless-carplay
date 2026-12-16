@@ -24,7 +24,7 @@ It does not need the rest of the project: no Bluetooth, no `carplayd` folder, no
    `git clone https://github.com/amarMehmedovic/rcd330-noname-wireless-carplay`,
    or open that page, click **Code → Download ZIP** and unpack it (the folder is then called
    `rcd330-noname-wireless-carplay-main`). Only `test\airplay-pair-test` and
-   `wcpd\src\hap.rs` are used. `scripts/fetch-deps.sh` and the `carplayd` folder are **not** needed.
+   `wcpd\src\hap.rs` are used. `scripts/build/fetch-deps.sh` and the `carplayd` folder are **not** needed.
 3. **Make the Wi-Fi network "Private".** Go to Settings → Network & Internet → Wi-Fi → (your network)
    → Network profile type → **Private**. On a "Public" network Windows blocks the iPhone.
 4. **Run it.** Open PowerShell or Command Prompt:
