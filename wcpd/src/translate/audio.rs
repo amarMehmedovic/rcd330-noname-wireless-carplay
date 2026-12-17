@@ -3,8 +3,10 @@
 //! The SD card's `wcp-audio.txt` (or `WCP_AUDIO_FILE`, or the text of `WCP_AUDIO`) picks what the iPhone is offered:
 //! - `pcm` (default): the radio's own `/info` audio lists, untouched; audio relayed as before. No decoder runs.
 //! - `pcm-typed`: still PCM only, but the lists split per `audioType` as a wireless head unit's are; relay as before.
-//! - `opus`: 100 voice and alerts and 101 alerts in Opus (mono), 102 media in AAC-LC 48 kHz stereo, plus PCM
-//!   `compatibility` entries. The translator decodes to PCM for the radio and encodes the radio's microphone to Opus
+//! - `opus`: 100 voice in Opus 16 or 24 kHz, 100 and 101 alerts in Opus 48 kHz (all mono), 102 media in AAC-LC 44.1 or
+//!   48 kHz stereo (W008: 24 kHz and 44.1 kHz added; mofman's iPhone chose Opus 24 kHz), plus PCM `compatibility`
+//!   entries. A rate is offered only where the radio takes the same rate as PCM (its own /info masks), so nothing is
+//!   ever resampled. The translator decodes to PCM for the radio and encodes the radio's microphone to Opus
 //!   (transcode.rs). Needs the `codecs` build; without it the preset falls back to `pcm` with a note.
 //! - `aac` (the captured head unit's AAC-ELD lists) is NOT offered: the microphone would need an AAC-ELD encoder,
 //!   and the only open one is fdk-aac, whose licence does not fit this project (research §4).
@@ -72,7 +74,7 @@ impl AudioConfig {
         let mut s = format!("{} (from {})", self.preset.name(), self.from);
         if self.transcodes() {
             s.push_str(&format!(
-                ": 102 AAC-LC 48k stereo and 100/101 Opus decoded to PCM ({}-endian) for the radio, microphone PCM encoded to Opus at {} bit/s, media prebuffer {} ms; {}",
+                ": 102 AAC-LC 44.1/48k stereo and 100/101 Opus 16/24/48k decoded to PCM at the same rate ({}-endian) for the radio, microphone PCM encoded to Opus at {} bit/s, media prebuffer {} ms; {}",
                 if self.order == Order::Big { "big" } else { "little" },
                 self.mic_bitrate,
                 self.prebuffer_ms,
@@ -233,8 +235,13 @@ pub fn pcm_bit(rate: u32, channels: usize) -> Option<i64> {
 }
 
 pub const OPUS_16K_MONO: i64 = 1 << 28;
+pub const OPUS_24K_MONO: i64 = 1 << 29;
 pub const OPUS_48K_MONO: i64 = 1 << 30;
+pub const AAC_LC_44K_STEREO: i64 = 1 << 22;
 pub const AAC_LC_48K_STEREO: i64 = 1 << 23;
+/// The radio's PCM twins of the W008 additions: 24 kHz mono (Opus 24k) and 44.1 kHz stereo (AAC-LC 44.1k).
+const PCM_24K_MONO: i64 = 1 << 6;
+const PCM_44K_STEREO: i64 = 1 << 11;
 
 /// What the translator sends the radio for a format the iPhone chose (opus preset): the PCM twin at the same rate,
 /// mono duplicated to stereo where the radio has no mono at that rate (48 kHz). `out_mask` = the radio's output
@@ -317,15 +324,20 @@ pub fn apply_info(v: &mut Value, c: &AudioConfig) {
             // the captured wireless head unit's layout (research §2.3) with Opus in place of AAC-ELD: 100 and 101
             // share one base codec (Opus), 102 = AAC-LC media; PCM only under `compatibility` (not read by iOS)
             let or = |x: i64, fallback: i64| if x != 0 { x } else { fallback };
+            // W008: Opus 24 kHz for voice where the radio takes 24 kHz mono PCM both ways (out and microphone in), and
+            // AAC-LC 44.1 kHz for media where it takes 44.1 kHz stereo PCM out (the 5614 radio takes both)
+            let v24 = if in100 & PCM_24K_MONO != 0 && out100 & PCM_24K_MONO != 0 { OPUS_24K_MONO } else { 0 };
+            let m44 = if out100 & PCM_44K_STEREO != 0 { AAC_LC_44K_STEREO } else { 0 };
+            let voice = OPUS_16K_MONO | v24;
             let l = vec![
                 entry(100, "compatibility", or(in100 & 0x10, 0x10), or(out100 & 0x8010, 0x8010)),
                 entry(101, "compatibility", 0, or(out101 & 0x8000, 0x8000)),
                 entry(100, "alert", 0, OPUS_48K_MONO),
-                entry(100, "default", OPUS_16K_MONO, OPUS_16K_MONO),
-                entry(100, "telephony", OPUS_16K_MONO, OPUS_16K_MONO),
-                entry(100, "speechRecognition", OPUS_16K_MONO, OPUS_16K_MONO),
+                entry(100, "default", voice, voice),
+                entry(100, "telephony", voice, voice),
+                entry(100, "speechRecognition", voice, voice),
                 entry(101, "default", 0, OPUS_48K_MONO),
-                entry(102, "media", 0, AAC_LC_48K_STEREO),
+                entry(102, "media", 0, AAC_LC_48K_STEREO | m44),
             ];
             // latencies: the radio's own list stays; the compressed formats get the radio's PCM twin's latency plus
             // one Opus frame each way (20 ms) or the media prebuffer
@@ -334,12 +346,21 @@ pub fn apply_info(v: &mut Value, c: &AudioConfig) {
             for at in ["default", "telephony", "speechRecognition"] {
                 let (i, o) = radio_latency(v, 100, at, 16000, 1).or(radio_latency(v, 100, "telephony", 16000, 1)).unwrap_or((Some(135_000), 88_000));
                 lat.push(latency(100, at, 16000, 1, Some(i.unwrap_or(135_000) + add), o + add));
+                if v24 != 0 {
+                    // the radio's own 24 kHz value if it lists one, else its 16 kHz one
+                    let (i, o) = radio_latency(v, 100, at, 24000, 1).unwrap_or((Some(i.unwrap_or(135_000)), o));
+                    lat.push(latency(100, at, 24000, 1, Some(i.unwrap_or(135_000) + add), o + add));
+                }
             }
             let o48 = radio_latency(v, 100, "alert", 48000, 2).map(|x| x.1).unwrap_or(29_000);
             lat.push(latency(100, "alert", 48000, 1, None, o48 + add));
             lat.push(latency(101, "default", 48000, 1, None, o48 + add));
             let om = radio_latency(v, 100, "media", 48000, 2).map(|x| x.1).unwrap_or(29_000);
             lat.push(latency(102, "media", 48000, 2, None, om + c.prebuffer_ms as i64 * 1000));
+            if m44 != 0 {
+                let om = radio_latency(v, 100, "media", 44100, 2).map(|x| x.1).unwrap_or(om);
+                lat.push(latency(102, "media", 44100, 2, None, om + c.prebuffer_ms as i64 * 1000));
+            }
             v.set("audioFormats", Value::Array(l));
             v.set("audioLatencies", Value::Array(lat));
         }
@@ -473,24 +494,54 @@ mod tests {
         assert_eq!(l.len(), 8);
         for at in ["default", "telephony", "speechRecognition"] {
             let e = find(100, at);
-            assert_eq!((e.get("audioInputFormats").unwrap().int(), e.get("audioOutputFormats").unwrap().int()), (Some(OPUS_16K_MONO), Some(OPUS_16K_MONO)));
+            let both = OPUS_16K_MONO | OPUS_24K_MONO;
+            assert_eq!((e.get("audioInputFormats").unwrap().int(), e.get("audioOutputFormats").unwrap().int()), (Some(both), Some(both)), "Opus 16 and 24 kHz (W008)");
         }
         assert_eq!(find(100, "alert").get("audioOutputFormats").unwrap().int(), Some(OPUS_48K_MONO));
         assert!(find(100, "alert").get("audioInputFormats").is_none());
         assert_eq!(find(101, "default").get("audioOutputFormats").unwrap().int(), Some(OPUS_48K_MONO));
-        assert_eq!(find(102, "media").get("audioOutputFormats").unwrap().int(), Some(AAC_LC_48K_STEREO));
+        assert_eq!(find(102, "media").get("audioOutputFormats").unwrap().int(), Some(AAC_LC_48K_STEREO | AAC_LC_44K_STEREO), "AAC-LC 44.1 and 48 kHz (W008)");
         assert_eq!(find(100, "compatibility").get("audioOutputFormats").unwrap().int(), Some(0x8010));
         assert_eq!(find(101, "compatibility").get("audioOutputFormats").unwrap().int(), Some(0x8000));
         // every non-compatibility entry of 100 and 101 shares one base codec (Opus): research §2.2, legacy doc 40 §2d
         for e in l.iter().filter(|e| e.get("audioType").unwrap().str() != Some("compatibility") && e.get("type").unwrap().int() != Some(102)) {
-            assert_eq!(format(e.get("audioOutputFormats").unwrap().int().unwrap()).unwrap().codec, Codec::Opus);
+            let m = e.get("audioOutputFormats").unwrap().int().unwrap();
+            assert!((0..63).filter(|b| m & (1i64 << b) != 0).all(|b| format(1 << b).unwrap().codec == Codec::Opus), "{m:x}");
         }
+        // every offered compressed rate has its PCM twin on the radio (no resampling): Opus 24k -> 24 kHz mono both
+        // ways, AAC-LC 44.1k -> 44.1 kHz stereo
+        assert_eq!(radio_twin(&format(OPUS_24K_MONO).unwrap(), 0x8854), Some((0x40, 1)));
+        assert_eq!(radio_twin(&format(AAC_LC_44K_STEREO).unwrap(), 0x8854), Some((0x800, 2)));
+        assert_eq!(0x54 & 0x40, 0x40, "the radio's microphone takes 24 kHz mono");
         let lat = v.get("audioLatencies").unwrap().array().unwrap();
-        assert_eq!(lat.len(), 4 + 6, "the radio's own entries stay, six added");
         let i = |e: &Value, k: &str| e.get(k).and_then(Value::int);
+        assert_eq!(lat.len(), 4 + 6 + 4, "the radio's own entries stay, six added, four more for 24 kHz and 44.1 kHz");
+        assert!(lat.iter().any(|e| i(e, "type") == Some(102) && i(e, "sr") == Some(44100)));
+        assert_eq!(lat.iter().filter(|e| i(e, "sr") == Some(24000)).count(), 3);
         let tel = lat.iter().find(|e| i(e, "type") == Some(100) && e.get("audioType").and_then(Value::str) == Some("telephony") && i(e, "sr") == Some(16000) && i(e, "ch") == Some(1) && i(e, "outputLatencyMicros") != Some(88000)).unwrap();
         assert_eq!((tel.get("inputLatencyMicros").unwrap().int(), tel.get("outputLatencyMicros").unwrap().int()), (Some(155000), Some(108000)));
         let media = lat.iter().find(|e| i(e, "type") == Some(102)).unwrap();
         assert_eq!(media.get("outputLatencyMicros").unwrap().int(), Some(29000 + 200_000));
+    }
+
+    #[test]
+    fn opus_info_offers_24k_and_44k_only_where_the_radio_takes_that_pcm() {
+        let mut v = radio_like();
+        let d = |ty: i64, i: i64, o: i64| {
+            let mut e = vec![("type", Value::Int(ty))];
+            if i != 0 {
+                e.push(("audioInputFormats", Value::Int(i)));
+            }
+            e.push(("audioOutputFormats", Value::Int(o)));
+            Value::dict(e)
+        };
+        // a radio with 16 kHz mono and 48 kHz stereo only
+        v.set("audioFormats", Value::Array(vec![d(100, 0x10, 0x8010), d(101, 0, 0x8000)]));
+        apply_info(&mut v, &AudioConfig { preset: Preset::Opus, ..Default::default() });
+        let l = v.get("audioFormats").unwrap().array().unwrap();
+        let out = |ty: i64, at: &str| l.iter().find(|e| e.get("type").unwrap().int() == Some(ty) && e.get("audioType").unwrap().str() == Some(at)).unwrap().get("audioOutputFormats").unwrap().int();
+        assert_eq!(out(100, "telephony"), Some(OPUS_16K_MONO));
+        assert_eq!(out(102, "media"), Some(AAC_LC_48K_STEREO));
+        assert_eq!(v.get("audioLatencies").unwrap().array().unwrap().len(), 4 + 6);
     }
 }

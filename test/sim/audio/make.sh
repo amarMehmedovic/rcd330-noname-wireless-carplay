@@ -20,5 +20,12 @@ $F -i "$T/v.opus" -f s16le -ac 1 -ar 16000 voice-opus-16k-mono.ref.s16le
 # alert: Opus 48 kHz mono, 20 ms frames (stream 101 / 100 alert), 0.5 s, 880 Hz (no reference: e2e only)
 $F -f lavfi -i "sine=frequency=880:sample_rate=48000:duration=0.5" -af volume=2 -c:a libopus -application audio -frame_duration 20 -b:a 48k "$T/a.opus"
 python3 -I au.py ogg "$T/a.opus" alert-opus-48k-mono.au
+# W008, e2e only (no reference): media AAC-LC 44.1 kHz stereo (440 Hz left / 1 kHz right, 1 s) and voice Opus 24 kHz mono
+# (300 Hz + 1.2 kHz, 20 ms frames, 1 s), the other rates the translator's opus preset offers
+$F -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=1" -f lavfi -i "sine=frequency=1000:sample_rate=44100:duration=1" \
+   -filter_complex "[0][1]join=inputs=2:channel_layout=stereo,volume=2" -c:a aac -profile:a aac_low -b:a 128k -f adts "$T/m44.aac"
+python3 -I au.py adts "$T/m44.aac" tone-aaclc-44k-stereo.au
+$F -f lavfi -i "aevalsrc=0.25*sin(2*PI*300*t)+0.2*sin(2*PI*1200*t):s=24000:d=1" -c:a libopus -application voip -frame_duration 20 -b:a 32k "$T/v24.opus"
+python3 -I au.py ogg "$T/v24.opus" voice-opus-24k-mono.au
 rm -rf "$T"
 ls -l

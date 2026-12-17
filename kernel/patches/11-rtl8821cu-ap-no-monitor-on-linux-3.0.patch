@@ -1,0 +1,25 @@
+WCP: RTL8821CU in AP mode on Linux 3.0: refuse hostapd's monitor interface so hostapd uses its
+device-SME mode (NEW_STATION events). Built together with -DRTW_USE_CFG80211_STA_EVENT and
+04-cfg80211-assoc-req-ies-in-new-sta.patch (scripts/build/build-all.sh, stages kernel + driver).
+
+diff --git a/os_dep/linux/ioctl_cfg80211.c b/os_dep/linux/ioctl_cfg80211.c
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -4743,6 +4743,17 @@
+ 
+ 	switch (type) {
+ 	case NL80211_IFTYPE_MONITOR:
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 3, 0))
++		/*
++		 * WCP (Linux 3.0): this driver never feeds received frames into a monitor interface, and 3.0's
++		 * nl80211 cannot say "AP SME in the device" (NL80211_ATTR_DEVICE_AP_SME is 3.3+). hostapd then
++		 * creates mon.wlan0, waits there for management frames that never come, and ignores the
++		 * NEW_STATION events. Refusing the monitor interface makes hostapd fall back to its
++		 * device-SME mode (NEW_STATION -> WPA 4-way handshake), as with this driver on newer kernels.
++		 */
++		ret = -EOPNOTSUPP;
++		break;
++#endif
+ 		padapter = wiphy_to_adapter(wiphy); /* TODO: get ap iface ? */
+ 		ret = rtw_cfg80211_add_monitor_if(padapter, (char *)name, &ndev);
+ 		if (ret == 0)

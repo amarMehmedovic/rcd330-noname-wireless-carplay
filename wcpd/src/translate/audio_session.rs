@@ -2,11 +2,12 @@
 //! The `pcm` and `pcm-typed` presets never come here: mod.rs keeps its plain relay for them.
 //!
 //! The radio has two audio streams, 100 (main, with the microphone) and 101 (alerts). A wireless iPhone has three:
-//! 100 (voice: Siri, calls; Opus 16 kHz, with the microphone; or alerts, Opus 48 kHz), 101 (alerts, Opus 48 kHz) and
-//! 102 (media, AAC-LC 48 kHz stereo). Mapping:
+//! 100 (voice: Siri, calls; Opus 16 or 24 kHz, with the microphone; or alerts, Opus 48 kHz), 101 (alerts, Opus 48 kHz)
+//! and 102 (media, AAC-LC 44.1 or 48 kHz stereo). Every stream goes to the radio as PCM at the iPhone's own rate (the
+//! radio's PCM twin, audio::radio_twin: no resampling anywhere). Mapping:
 //! - iPhone 101 -> radio 101 (PCM, 48 kHz stereo);
 //! - iPhone 100 -> radio 100 (PCM at the Opus rate; 48 kHz duplicated to stereo);
-//! - iPhone 102 -> radio 100 as `media` PCM 48 kHz stereo, while the iPhone has no 100 of its own up. When the
+//! - iPhone 102 -> radio 100 as `media` PCM stereo at the AAC rate, while the iPhone has no 100 of its own up. When the
 //!   iPhone sets up its 100 (Siri, a call), the radio's 100 is torn down and set up again for the voice; meanwhile
 //!   media is decoded and dropped at the playback rate (the iPhone pauses or ducks it anyway). When the iPhone tears
 //!   its 100 down, the radio's 100 is torn down and set up again for media.
@@ -34,6 +35,8 @@ pub struct MediaRun {
     pub sink: Sink,
     pub scid: u64,
     pub latency_ms: i64,
+    /// the radio's PCM format bit for this media (its rate: 44.1 or 48 kHz stereo), again at each re-SETUP
+    pub bit: i64,
 }
 
 #[derive(Default)]
@@ -52,12 +55,12 @@ fn stop(f: &mut Option<Arc<AtomicBool>>) {
     }
 }
 
-/// The radio's 100 entry for media PCM.
-fn media_entry(scid: u64, latency_ms: i64) -> Value {
+/// The radio's 100 entry for media PCM (`bit`: the PCM twin of the iPhone's AAC rate).
+fn media_entry(scid: u64, latency_ms: i64, bit: i64) -> Value {
     Value::dict(vec![
         ("type", Value::Int(100)),
         ("audioType", Value::String("media".into())),
-        ("audioFormat", Value::Int(audio::pcm_bit(48000, 2).unwrap_or(0x8000))),
+        ("audioFormat", Value::Int(bit)),
         ("audioLatencyMs", Value::Int(latency_ms)),
         ("streamConnectionID", Value::Int(scid as i64)),
     ])
@@ -66,7 +69,7 @@ fn media_entry(scid: u64, latency_ms: i64) -> Value {
 enum Plan {
     Screen(std::net::TcpListener, u64),
     Voice { ty: i64, phone: UdpSocket, radio: UdpSocket, uplink: Option<SocketAddr>, scid: u64, fmt: Format, out_ch: usize, spf: usize },
-    Media { data: UdpSocket, control: UdpSocket, scid: u64, fmt: Format, spf: u32, latency_ms: i64, radio: bool },
+    Media { data: UdpSocket, control: UdpSocket, scid: u64, fmt: Format, spf: u32, latency_ms: i64, radio: bool, bit: i64 },
 }
 
 impl Conn {
@@ -104,9 +107,9 @@ impl Conn {
 
     /// Give the radio's 100 back to media (after voice ended), if media runs.
     fn media_takes_radio100(&mut self) {
-        let Some((scid, lat)) = self.sess.as_ref().and_then(|s| s.audio.media.as_ref()).map(|m| (m.scid, m.latency_ms)) else { return };
+        let Some((scid, lat, bit)) = self.sess.as_ref().and_then(|s| s.audio.media.as_ref()).map(|m| (m.scid, m.latency_ms, m.bit)) else { return };
         let id = self.id;
-        match self.radio_call("SETUP", Value::dict(vec![("streams", Value::Array(vec![media_entry(scid, lat)]))])) {
+        match self.radio_call("SETUP", Value::dict(vec![("streams", Value::Array(vec![media_entry(scid, lat, bit)]))])) {
             Ok(rv) => {
                 let dp = rv.get("streams").and_then(Value::array).and_then(|l| l.iter().find(|e| e.get("type").and_then(Value::int) == Some(100)).and_then(|e| e.get("dataPort")).and_then(Value::int));
                 let Some(s) = self.sess.as_mut() else { return };
@@ -200,6 +203,11 @@ impl Conn {
                     plans.push((ty, Plan::Voice { ty, phone, radio, uplink, scid, fmt: f, out_ch, spf }));
                 }
                 (102, Some(f)) if f.codec == Codec::AacLc => {
+                    // the radio's PCM at the AAC rate (44.1 kHz stereo 0x800, 48 kHz stereo 0x8000)
+                    let Some((bit, _)) = audio::radio_twin(&f, out100) else {
+                        log(&format!("[{id}] stream 102 (media): AAC-LC {} Hz has no PCM twin on the radio (mask 0x{out100:x}); left out", f.rate));
+                        continue;
+                    };
                     if let Some(s) = self.sess.as_mut() {
                         if let Some(old) = s.audio.media.take() {
                             old.alive.store(false, Ordering::Relaxed);
@@ -217,16 +225,16 @@ impl Conn {
                         }
                     }
                     if !voice_holds {
-                        to_radio.push(media_entry(scid, latency_ms));
+                        to_radio.push(media_entry(scid, latency_ms, bit));
                     }
                     let spf = st.get("spf").and_then(Value::int).filter(|v| (64..=4096).contains(v)).unwrap_or(1024) as u32;
                     log(&format!(
                         "[{id}] stream 102 (media): AAC-LC {} Hz {} ch, {spf} samples per packet -> {}",
                         f.rate,
                         f.channels,
-                        if voice_holds { "held back while voice has the radio's stream 100" } else { "the radio's stream 100 as PCM 48 kHz stereo" }
+                        if voice_holds { "held back while voice has the radio's stream 100".to_string() } else { format!("the radio's stream 100 as PCM 0x{bit:x} ({} Hz stereo)", f.rate) }
                     ));
-                    plans.push((102, Plan::Media { data: udp_phone().map_err(e)?, control: udp_phone().map_err(e)?, scid, fmt: f, spf, latency_ms, radio: !voice_holds }));
+                    plans.push((102, Plan::Media { data: udp_phone().map_err(e)?, control: udp_phone().map_err(e)?, scid, fmt: f, spf, latency_ms, radio: !voice_holds, bit }));
                 }
                 (100 | 101, Some(f)) if f.codec == Codec::Pcm => {
                     // the iPhone chose a `compatibility` PCM format: plain relay, as the pcm preset does
@@ -337,7 +345,7 @@ impl Conn {
                     }
                     back.push(b);
                 }
-                Plan::Media { data, control, scid, fmt, spf, latency_ms, radio } => {
+                Plan::Media { data, control, scid, fmt, spf, latency_ms, radio, bit } => {
                     let sink: Sink = Arc::new(Mutex::new(None));
                     if radio {
                         match take(100).and_then(|rs| rs.get("dataPort").and_then(Value::int)) {
@@ -361,7 +369,7 @@ impl Conn {
                     let flush = Arc::new(AtomicBool::new(false));
                     let spec = MediaSpec { fmt, spf, order, prebuffer_ms: self.sh.cfg.audio.prebuffer_ms, scid, flush: flush.clone() };
                     transcode::spawn_media(data, control, out, sink.clone(), output, spec, s.stats.clone(), alive);
-                    s.audio.media = Some(MediaRun { alive: flag, flush, sink, scid, latency_ms });
+                    s.audio.media = Some(MediaRun { alive: flag, flush, sink, scid, latency_ms, bit });
                     back.push(b);
                 }
             }
@@ -453,10 +461,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn media_entry_is_pcm_48k_stereo_media() {
-        let e = media_entry(42, 50);
+    fn media_entry_is_pcm_stereo_media_at_the_aac_rate() {
+        let e = media_entry(42, 50, 0x8000);
         assert_eq!(e.get("type").and_then(Value::int), Some(100));
         assert_eq!(e.get("audioFormat").and_then(Value::int), Some(0x8000));
+        assert_eq!(media_entry(42, 50, 0x800).get("audioFormat").and_then(Value::int), Some(0x800), "44.1 kHz stereo for AAC-LC 44.1 kHz");
         assert_eq!(e.get("audioType").and_then(Value::str), Some("media"));
         assert_eq!(e.get("streamConnectionID").and_then(Value::int), Some(42));
         assert!(e.get("dataPort").is_none() && e.get("input").is_none());

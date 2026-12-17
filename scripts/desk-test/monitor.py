@@ -28,7 +28,7 @@ CHUNK = 49152   # at most this many new bytes per file and poll
 STEPS = [
     ('run', 'card test running (test boot, {1} test)', 'wcp-result.txt', r'== wcp test 8, boot 2 \(test\), mode (\w+)'),
     ('usb', 'dongle seen on the radio\'s USB ({1})', '@usb', None),
-    ('drv', 'Wi-Fi driver 8821cu loaded', 'wcp-result.txt', r'loading 8821cu\s*\n\s*result 0'),
+    ('drv', 'Wi-Fi driver 8821cu loaded', 'wcp-result.txt', r'loading 8821cu\s*\n(?:\(card copy[^\n]*\n)?\s*result 0'),
     ('wlan', 'wlan0 (Wi-Fi) present', '@net', None),
     ('hci', 'hci0 (Bluetooth) present', '@bt', None),
     ('btfw', 'Bluetooth firmware loaded into the dongle', 'wcp-result.txt', r'== Bluetooth firmware\s*\n(?:.*\n)*?\s*exit 0'),
@@ -41,6 +41,11 @@ STEPS = [
     ('chip', 'Apple chip: none in the emulator, so iAP2 stops here (expected)', 'wcpd.log', r'certificate failed'),
     ('ident', 'identification accepted (needs the real chip)', 'wcpd.log', r'identification accepted'),
     ('wifi', 'Wi-Fi details sent to the iPhone (needs the real chip)', 'wcpd.log', r'tx 0x5703'),
+    ('nomon', 'hostapd in driver-SME mode, no monitor interface (seen only with --hostapd-debug)', 'hostapd.log',
+     r'monitor interface type - try to run without it'),
+    ('wassoc', 'Wi-Fi: hostapd saw a device associate ({1})', 'hostapd.log', r'STA (\S+) IEEE 802\.11: associated'),
+    ('wpa', 'Wi-Fi: WPA2 handshake done ({1}) (not shown for an open network)', 'hostapd.log',
+     r'STA (\S+) WPA: pairwise key handshake completed'),
     ('join', 'a device joined the Wi-Fi ({1})', 'hostapd.log', r'AP-STA-CONNECTED (\S+)'),
     ('mdns', 'AirPlay stand-in announced on the Wi-Fi (mDNS)', 'probe.log', r'mDNS: announced'),
     ('air', 'first AirPlay request from a device', 'probe.log', r'connection from|request 1\b'),
@@ -52,10 +57,13 @@ BAD = [   # shown in the list when seen
     ('wcp-result.txt', r'nothing to pair', 'nothing to pair: the test now only runs its load log'),
     ('wcpd.log', r'Bluetooth bring-up failed: .*', None),
     ('wcpd.log', r'authentication rejected by phone', None),
+    ('hostapd.log', r'STA 00:c0:ca:\S+ IEEE 802\.11: disassociated',
+     'hostapd got a join/leave in the old (broken) way: this driver is the one from W008 or older'),
 ]
 HELP = """iPhone: 1. Settings > General > CarPlay > Available Cars (or Settings > Bluetooth): tap "RCD330 AIR".
  2. Expected end here: paired, then iAP2 stops at the Apple chip (the emulator has none; the car has one).
- 3. Optional: join Wi-Fi RCD330-TEST by hand (password above). With --airplay appletv, Screen Mirroring
+ 3. Optional: join Wi-Fi RCD330-TEST by hand (password above; "Forget This Network" first if the iPhone knows it:
+    the password is new every run). With --airplay appletv, Screen Mirroring
     may list "RCD330 AIR"; tapping it logs real AirPlay requests (it will not mirror).
  4. Afterwards forget "RCD330 AIR" and the RCD330-TEST Wi-Fi on the iPhone.
 Ctrl-C: stop and copy the logs to build/desk-test/ (the test ends by itself after 5 min, or wcp-minutes.txt)."""

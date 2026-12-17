@@ -9,6 +9,13 @@
 #   scripts/desk-test.sh --no-ssh-key     no wcp-ssh-key.pub on the card (default: your ~/.ssh/*.pub keys that pass)
 #   scripts/desk-test.sh --no-dongle      boot without any USB device (tests the kit itself)
 #   --fixture <ioreg plist>               with --dry-run only: USB devices from a saved file (tests of this script)
+#   --hostapd-debug                       wcp-hostapd-debug on the card: hostapd runs with -dd -t (log: hostapd.log)
+#   --ap open                             wcp-ap.txt "open" on the card: an OPEN access point (no password), to see
+#                                         whether a phone can join at all. Diagnostic only, never on the car by default
+#   --package <WCPFULL tar>               test another WCPFULL build (e.g. build/ap-try/...WCPFULL.tar) instead of
+#                                         flash/'s: its wcp/ files replace /opt/wcp in a scratch copy of desk-state.tar
+#                                         (desk-state-try.tar in the native cache, deleted afterwards); desk-state.tar
+#                                         itself is never changed
 #
 # Safety:
 # - Only a device whose exact vendor:product our 8821cu driver lists is passed (scripts/desk-test/usb.py, read from the
@@ -32,7 +39,7 @@ CMDSOCK=/tmp/rcd330-cmd.sock
 STICK_NEVER=1005:b113
 CARDKB=${DESK_CARDKB:-8192}
 
-DRY=0; NODONGLE=0; SSHKEY=1; AIRPLAY=; FIXTURE=
+DRY=0; NODONGLE=0; SSHKEY=1; AIRPLAY=; FIXTURE=; HAPDBG=0; APSEC=; PKGARG=
 while [ $# -gt 0 ]; do
     case "$1" in
     --dry-run) DRY=1 ;;
@@ -41,7 +48,11 @@ while [ $# -gt 0 ]; do
     --airplay) AIRPLAY=${2:-}; shift
         case "$AIRPLAY" in carplay|carplay-hk|carplay-old|appletv) ;; *) echo "--airplay: carplay, carplay-hk, carplay-old or appletv" >&2; exit 1 ;; esac ;;
     --fixture) FIXTURE=${2:-}; shift ;;
-    -h|--help) sed -n 2,26p "$0"; exit 0 ;;
+    --hostapd-debug) HAPDBG=1 ;;
+    --ap) APSEC=${2:-}; shift
+        case "$APSEC" in open) ;; *) echo "--ap: only open" >&2; exit 1 ;; esac ;;
+    --package) PKGARG=${2:-}; shift; [ -f "$PKGARG" ] || { echo "--package: no file $PKGARG" >&2; exit 1; } ;;
+    -h|--help) sed -n 2,33p "$0"; exit 0 ;;
     *) echo "unknown option $1 (--help)" >&2; exit 1 ;;
     esac
     shift
@@ -50,6 +61,10 @@ done
 
 PKG=$ROOT/flash/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
 [ -f "$PKG" ] || PKG=$ROOT/build/packages/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPFULL.tar
+if [ -n "$PKGARG" ]; then
+    PKG=$(cd "$(dirname "$PKGARG")" && pwd)/$(basename "$PKGARG")
+    case "$(basename "$PKG")" in std_plus_pss-6.5inch_*_WCPFULL.tar) ;; *) echo "--package: a WCPFULL tar (std_plus_pss-6.5inch_..._WCPFULL.tar)" >&2; exit 1 ;; esac
+fi
 [ -f "$PKG" ] || { echo "no WCPFULL package (flash/ or build/packages/): scripts/build/build-all.sh" >&2; exit 1; }
 echo "package: $(basename "$PKG") sha256 $(shasum -a 256 "$PKG" | cut -c1-16)..."
 
@@ -114,6 +129,7 @@ restore() {
     fi
     [ -z "$VIP_SAVED" ] || mv "$VIP_SAVED" "$C/vip_dflash.bin"
     rm -rf "$C/desk-card"
+    rm -f "$C/desk-state-try.tar"
 }
 stop_qemu() {
     [ -n "$BOOTPID" ] || return 0
@@ -162,6 +178,29 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running (the test layer is 
 ST=$C/desk-state.tar
 [ -f "$ST" ] || [ ! -f "$ROOT/build/desk-test/desk-state.tar" ] || cp "$ROOT/build/desk-test/desk-state.tar" "$ST"
 [ -f "$ST" ] || { echo "no $ST: see docs/car/WCPFULL-STEPS.md \"Desk test\" (made once from a native WCPFULL install)" >&2; exit 1; }
+STNAME=desk-state.tar
+if [ -n "$PKGARG" ]; then
+    # Scratch state for another build: desk-state.tar with every /opt/wcp file the package carries replaced by the
+    # package's (the installer copies wcp/ to /opt/wcp unchanged; launch.sh lines and state/ stay as installed).
+    python3 -I - "$PKG" "$ST" "$C/desk-state-try.tar" <<'EOF' || { echo "--package: could not make the scratch state" >&2; exit 1; }
+import io, sys, tarfile
+p, s = tarfile.open(sys.argv[1]), tarfile.open(sys.argv[2])
+new = {'opt/' + m.name: p.extractfile(m).read() for m in p.getmembers() if m.isfile() and m.name.startswith('wcp/')}
+seen = set()
+with tarfile.open(sys.argv[3], 'w') as o:
+    for m in s.getmembers():
+        n = m.name.lstrip('./')
+        if m.isfile() and n in new:
+            m.size = len(new[n]); o.addfile(m, io.BytesIO(new[n])); seen.add(n)
+        else:
+            o.addfile(m, s.extractfile(m) if m.isfile() else None)
+missing = sorted(set(new) - seen)
+if missing:
+    print('package has files the installed state lacks (layout changed: make the state from a real install):', missing[:5]); sys.exit(1)
+print(f'scratch state: {len(seen)} /opt/wcp files taken from {sys.argv[1].rsplit("/", 1)[-1]}')
+EOF
+    ST=$C/desk-state-try.tar; STNAME=desk-state-try.tar
+fi
 python3 -I - "$PKG" "$ST" <<'EOF' || { echo "desk-state.tar does not hold this WCPFULL's files: make it again (docs/car/WCPFULL-STEPS.md \"Desk test\")" >&2; exit 1; }
 import sys, tarfile
 p, s = tarfile.open(sys.argv[1]), tarfile.open(sys.argv[2])
@@ -178,6 +217,8 @@ rm -rf "$C/desk-card"; mkdir -p "$C/desk-card"
 echo desk > "$C/desk-card/wcp-test.armed"            # shorter than 8: the radio makes a random Wi-Fi password
 : > "$C/desk-card/wcp-listen"                         # the listen test (the plug-in cannot be bound here anyway)
 [ -z "$AIRPLAY" ] || echo "$AIRPLAY" > "$C/desk-card/wcp-airplay.txt"
+[ "$HAPDBG" = 0 ] || : > "$C/desk-card/wcp-hostapd-debug"
+[ -z "$APSEC" ] || echo "$APSEC" > "$C/desk-card/wcp-ap.txt"
 if [ "$SSHKEY" = 1 ]; then
     for k in "$HOME"/.ssh/*.pub; do
         [ -f "$k" ] || continue
@@ -194,7 +235,7 @@ else ROOTFS_SAVED=$C/rootfs.cpio.gz.desk-before; cp -p "$C/rootfs.cpio.gz" "$ROO
 [ ! -f "$C/vip_dflash.bin" ] || { VIP_SAVED=$C/vip_dflash.bin.desk-before; cp -p "$C/vip_dflash.bin" "$VIP_SAVED"; }
 LAYERED=1
 echo "building the test layer (Docker, about a minute) ..."
-UT_STATE=desk-state.tar UT_CARDTEST=2 UT_CARDDIR=/native-cache/desk-card UT_CARDKB=$CARDKB \
+UT_STATE=$STNAME UT_CARDTEST=2 UT_CARDDIR=/native-cache/desk-card UT_CARDKB=$CARDKB \
     "$ROOT/test/full-emulator/update-test/emu.sh" layer installed --native > /tmp/desk-test-layer.$$.log 2>&1 \
     || { cat /tmp/desk-test-layer.$$.log >&2; rm -f /tmp/desk-test-layer.$$.log; exit 1; }
 grep -E '^(card from|gonefix|layer:)' /tmp/desk-test-layer.$$.log || true

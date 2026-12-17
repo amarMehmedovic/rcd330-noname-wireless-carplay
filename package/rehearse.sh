@@ -31,12 +31,14 @@
 #   nodongle  run.sh without the dongle (the full test time, the load log, card writes)
 #   length    the test's length (5 minutes, wcp-minutes.txt)
 #   standby   the standby grace time
+#   dongle    W008: Wi-Fi country, hostapd's country/Apple element and the W007 fallback, the dongle trip log, the
+#             driver CD ejected during the test
 #   phones    WCPPHONES: install/remove orders, failures, the pwr_agent line, check.sh
 #   package   the WCPPHONES package contents, WCPFULL's members
 #   full      WCPFULL member by member, its after-script (radio's script first, reflash, marks, failures)
 #   space     WCPFULL's space check on a real small file system (needs the --tmpfs /small)
 #   report    WCPFULL's read-only system report in wcp-install.txt
-# Groups: run = watch archive diag realbin wifi ssh nodongle length standby; wcpfull = install full space report.
+# Groups: run = watch archive diag realbin wifi ssh nodongle length standby dongle; wcpfull = install full space report.
 #   docker run ... -e RONLY="run boot" ... sh package/rehearse.sh
 # PKG=<folder> takes every package from there (default build/packages; scripts/build/quick-build.sh points it at its
 # staging folder); P8, PF, PR name single packages. Each section's time is printed at the end.
@@ -95,11 +97,11 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; [ -z "${RDEBUG:-}" ] || { e
           echo "  -- card:"; ls $W/ra/card 2>/dev/null | tr '\n' ' '; echo; tail -n 6 $W/ra/card/wcp-status.txt 2>/dev/null | sed 's/^/     /'; tail -n 6 $W/ra/card/wcp-result.txt 2>/dev/null | sed 's/^/     /'; }; fi; }
 sum() { sha256sum "$1" | cut -c1-16; }
 # RONLY: the sections to run (see the top); RSEL empty = all of them
-SECTIONS="install lines boot watch archive diag realbin wifi ssh nodongle length standby phones package full space report"
+SECTIONS="install lines boot watch archive diag realbin wifi ssh nodongle length standby dongle phones package full space report"
 RSEL=
 for _s in $(echo "${RONLY:-}" | tr ',' ' '); do
     case "$_s" in
-    run) RSEL="$RSEL watch archive diag realbin wifi ssh nodongle length standby" ;;
+    run) RSEL="$RSEL watch archive diag realbin wifi ssh nodongle length standby dongle" ;;
     wcpfull) RSEL="$RSEL install full space report" ;;
     all) RSEL="$RSEL $SECTIONS" ;;
     *) case " $SECTIONS " in *" $_s "*) RSEL="$RSEL $_s" ;; *) echo "FAIL RONLY: unknown section '$_s' (sections: $SECTIONS; groups: run wcpfull all)"; exit 2 ;; esac ;;
@@ -343,6 +345,7 @@ check "boot 2: the radio's own /tmp holds only our mount point, one link (/tmp/r
 check "diag boot 2: the watcher's line and boot.sh's trace in wcp-result.txt; wcp-boot-trace.txt keeps boot 1's part and adds boot 2's" 'grep -q "^-- diag (boot 2, the test boot): run.sh (watcher) started at up=20.00, .*marker at the watcher.s start: b1, now: none; .*plug-in bound: yes; marker-consumed: yes; boot.log: yes$" $W/ra/card/wcp-result.txt && grep -q "^-- at run.sh.s end (test boot): plug-in bound: yes; our processes: " $W/ra/card/wcp-result.txt && grep -q "^boot.sh start up=20.00 pid=[0-9]* id=b2 (bind, called by run.sh after it consumed the marker) mem=700000 mounts: none$" $W/ra/card/wcp-result.txt && grep -q "^end: wcpbind exit 0 up=" $W/ra/card/wcp-result.txt && [ "$(grep -n "^== boot 1, marker written" $W/ra/card/wcp-boot-trace.txt | cut -d: -f1)" -lt "$(grep -n "^== boot 2, the test boot$" $W/ra/card/wcp-boot-trace.txt | cut -d: -f1)" ]'
 check "boot 2: history and wcp-status.txt: test started and ended" 'grep -q "^b2 up=20.00 test: started; mode translator, plug-in bound: yes, card /card$" $HI && grep -q "^b2 up=20.00 card handler end: test boot$" $HI && grep -q "^b2 up=20.00: test started" $W/ra/card/wcp-status.txt && grep -q "^b2 up=20.00: test ended" $W/ra/card/wcp-status.txt'
 check "boot 2: the translator's VMF log goes into RAM (WCP_VMF_LOG), the card only named for wcp-audio.txt" 'grep -q "^WCP_VMF_LOG=$W/ra/tmp/wcp/vmf.log$" $W/ra/tmp/run/wcp/ap.env 2>/dev/null || grep -q "no hci0, pairing skipped" $W/ra/card/wcp-result.txt'
+check "boot 2: sound defaults to opus (WCP_AUDIO=opus) when the card has no wcp-audio.txt (W009)" '{ [ -f $W/ra/card/wcp-audio.txt ] || grep -q "^WCP_AUDIO=opus$" $W/ra/tmp/run/wcp/ap.env 2>/dev/null; } || grep -q "no hci0, pairing skipped" $W/ra/card/wcp-result.txt'
 echo "pw2" > $W/ra/card/wcp-test; rm -f $W/stub-calls; : > $W/ra/card/wcp-result.txt; rsc
 check "a fresh wcp-test later in the test boot (the plug-in is still bound): the test runs again at once, no restart" '[ ! -f $W/ra/card/wcp-test ] && [ -f $W/ra/card/wcp-test.used ] && grep -q "boot 2 (test), mode translator, plug-in in place: yes" $W/ra/card/wcp-result.txt && ! grep -q reboot $W/stub-calls && [ ! -e $ST/bind-next-boot ]'
 : > $W/ra/card/wcp-result.txt; rm -f $W/stub-calls; echo "1300.00 1.00" > $W/ra/proc/uptime; rs
@@ -528,7 +531,7 @@ check "load log: start block: cpuinfo, meminfo, mounts, free space of / /opt /ps
 check "load log: after 12 s exactly one line: uptime, cpu with usr/sys/io/irq/sirq, procs, load, tasks, memory, wcpram, tmp, top" '[ "$(grep -c "^load " $LR)" = 1 ] && grep -qE "^load up=[0-9.]+ cpu=[0-9.]+% usr=[0-9.]+ sys=[0-9.]+ io=[0-9.]+ irq=[0-9.]+ sirq=[0-9.]+ procs=[0-9.]+% load=[0-9.]+,[0-9.]+,[0-9.]+ tasks=[0-9]+/[0-9]+ mem_kB total=[0-9]+ free=[0-9]+ buf=[0-9]+ cached=[0-9]+( swapfree=[0-9]+/[0-9]+)? wcpram=(-|[0-9]+k/[0-9]+k) tmp=(-|[0-9]+k/[0-9]+k) top=(-|[^ ]+)$" $LR'
 check "load log: TERM -> end line and summary (cpu and procs min/avg/max, memory, wcpram and tmp max, busiest processes), exit 0 within 2 s, nothing on stdout" '[ "$lrc" = 0 ] && [ $((t1-t0)) -le 2 ] && grep -q "^== end (stop signal)$" $LR && grep -q "^summary samples=1 over " $LR && grep -qE "^summary cpu min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -qE "^summary procs \(all processes together\) min/avg/max=[0-9.]+/[0-9.]+/[0-9.]+% " $LR && grep -q "^summary mem free_kB min/avg/max=" $LR && grep -qE "^summary wcpram max=([0-9]+k of [0-9]+k|-) " $LR && grep -qE "^summary tmp max=([0-9]+k of [0-9]+k|-) " $LR && grep -q "^summary busiest processes over the log" $LR && [ ! -s $W/load-real.out ]'
 check "the package's wcpd carries the audio decoders (FFmpeg aac_fixed, libopus)" 'grep -q "FFmpeg libavcodec %u.%u.%u aac_fixed" $W/realbin/wcpd && grep -q "libopus 1\." $W/realbin/wcpd'
-elif anysel wifi ssh nodongle length standby; then
+elif anysel wifi ssh nodongle length standby dongle; then
     mkdir -p $W/realbin; xz -dc $W/ra/opt/wcp/programs.tar.xz | tar -xf - -C $W/realbin   # (the files; the section checks the unpacking)
 fi
 
@@ -589,7 +592,7 @@ mkw ignore
 t0=$(date +%s); testboot "mypassword1"; t1=$(date +%s)
 [ -z "${RDEBUG:-}" ] || echo "  (debug: TERM test took $((t1-t0)) s; $(grep -c "did not stop within 12 s: killed" $W/ra/card/wcp-result.txt) kill lines)"
 check "wcpd ignores TERM: killed after 12 s, logged, nothing left running" 'grep -q "did not stop within 12 s: killed" $W/ra/card/wcp-result.txt && [ $((t1-t0)) -ge 12 ] && [ $((t1-t0)) -le 20 ] && ! pgrep -f "$W/ra/tmp/wcp/bin/wcpd" >/dev/null'
-elif anysel ssh nodongle length standby; then
+elif anysel ssh nodongle length standby dongle; then
     wifi_setup
 fi
 
@@ -634,7 +637,7 @@ check "SSH: the three good keys installed (ed25519, ecdsa, rsa 2048), CR removed
 check "SSH: refused with reasons: options before the key, ssh-dss, key not of its type, RSA 1024, bad length" 'grep -q "line 4 refused: characters other than" $R1 && grep -q "line 5 refused: type .ssh-dss. not accepted" $R1 && grep -q "line 7 refused: the key does not belong to type ssh-ed25519" $R1 && grep -q "line 8 refused: wrong key length for ssh-rsa" $R1 && grep -q "line 10 refused: wrong key length for ssh-ed25519" $R1'
 check "SSH: key folder 700, authorized_keys 600, host key made once with dropbearkey (ed25519) and kept in /pss2/wcp/ssh" '[ "$(stat -c %a $W/ra/pss2/wcp/ssh)" = 700 ] && [ "$(stat -c %a $AK)" = 600 ] && [ "$(stat -c %a $W/ra/pss2/wcp/ssh/host_ed25519)" = 600 ] && [ "$(grep -c "key dropbearkey -t ed25519 -f $W/ra/pss2/wcp/ssh/host_ed25519" $W/db-calls)" = 1 ]'
 check "SSH: the host key fingerprint is on the card" 'grep -q "Fingerprint: SHA256:testfingerprint" $R1 && grep -q "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOST" $R1'
-check "SSH: dropbear on 192.168.43.1:22 only, keys from /pss2/wcp/ssh, no forwarding to the radio's network, 3 tries; after the access point" '[ "$(grep "^dropbear " $W/db-calls)" = "dropbear dropbear -F -E -j -k -T 3 -p 192.168.43.1:22 -r $W/ra/pss2/wcp/ssh/host_ed25519 -D $W/ra/pss2/wcp/ssh -P $W/ra/tmp/wcp/dropbear.pid" ] && grep -n "" $R1 | grep -q "access point up" && [ "$(grep -n "access point up" $R1 | cut -d: -f1)" -lt "$(grep -n "SSH: listening" $R1 | cut -d: -f1)" ]'
+check "SSH: dropbear on 192.168.43.1:22 only, keys from /pss2/wcp/ssh, no forwarding to the radio's network, 3 tries; after the access point" '[ "$(grep "^dropbear " $W/db-calls)" = "dropbear dropbear -F -E -j -k -T 3 -p 192.168.43.1:22 -r $W/ra/pss2/wcp/ssh/host_ed25519 -D $W/ra/pss2/wcp/ssh -P $W/ra/tmp/wcp/dropbear.pid" ] && grep -n "" $R1 | grep -q "access point up: mode" && [ "$(grep -n "access point up: mode" $R1 | cut -d: -f1)" -lt "$(grep -n "SSH: listening" $R1 | cut -d: -f1)" ]'
 check "SSH: stopped at the end with the rest, logged, nothing left running" 'grep -q "^dbterm$" $W/db-calls && grep -q "SSH: stopped (end of the test)" $R1 && ! left'
 check "standby watcher started (wcpd --power-watch with wcp-vmf), translator told the power file, stopped at the end" 'grep -q "^watch $W/ra/tmp/wcp/power $W/ra/tmp/wcp/bin/wcp-vmf$" $W/wcpd-calls && grep -q "^WCP_POWER_FILE=$W/ra/tmp/wcp/power$" $W/ra/tmp/run/wcp/ap.env && grep -q "standby watcher stopped (last state: awake)" $R1'
 check "end of the test: Bluetooth switched off" 'grep -q "^hci-down hci0$" $W/wcpd-calls && grep -q "bluetooth: hci0 down" $R1'
@@ -655,7 +658,7 @@ rm -f $W/ra/card/wcp-ssh-off
 rm -rf $W/ra/sys/class/net/wlan0; tb "mypassword1"
 check "SSH: no access point (no wlan0): no SSH, said so" '! grep -q "^dropbear " $W/db-calls 2>/dev/null && grep -q "SSH: needs the access point" $R1'
 mkdir -p $W/ra/sys/class/net/wlan0
-elif anysel nodongle length standby; then
+elif anysel nodongle length standby dongle; then
     ssh_setup; rm -rf $W/ra/pss2/wcp/ssh; printf '%s\n' "$ED" > $W/ra/card/wcp-ssh-key.pub
 fi
 if sec nodongle; then
@@ -694,7 +697,7 @@ lenrun "3x" 330.00
 check "wcp-minutes.txt 3x: the default" 'grep -q "^test length: 5 minutes (wcp-minutes.txt not a number 1 to 60: the default)" $R1'
 rm -f $W/ra/card/wcp-minutes.txt
 fi
-if anysel nodongle length standby; then
+if anysel nodongle length standby dongle; then
 mkdir -p $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0
 fi
 
@@ -721,6 +724,86 @@ check "standby with a wcpd that ignores TERM: killed after 12 s, watcher killed 
 touch $W/ra/card/wcp-listen; mkw obey; tb "mypassword1"
 check "listen test: no power file for wcpd (it has no session to end), the watcher still runs" '! grep -q WCP_POWER_FILE $W/ra/tmp/run/wcp/ap.env && grep -q "^watch " $W/wcpd-calls'
 rm -f $W/ra/card/wcp-listen $W/ra/card/wcp-ssh-key.pub
+fi
+if sec dongle; then
+echo "== W008: Wi-Fi country, the access point's country/Apple element (W007 settings as the last try), dongle trip log, driver CD"
+mkw obey
+HC=$W/ra/tmp/wcp/hostapd.conf
+cp $W/stubs2/dmesg $W/dmesg.keep
+printf '#!/bin/sh\necho "$0 $*" >> %s/stub-calls\n[ -f %s/dmesg-out ] && cat %s/dmesg-out\nexit 0\n' "$W" "$W" "$W" > $W/stubs2/dmesg; chmod +x $W/stubs2/dmesg
+printf '[   12.000001] mmc0: before wait_for_completion\n[   58.072617] usb 1-1: new high speed USB device number 2 using fsl-ehci\n[   58.902561] usb 1-1: USB disconnect, device number 2\n[   59.013313] RoleSwitch test line: mode 1\n' > $W/dmesg-out
+# the driver's view (as its proc files print it) and its parameter
+mkdir -p $W/ra/sys/module/8821cu/parameters $W/ra/proc/net/rtl8821cu/wlan0
+echo GB > $W/ra/sys/module/8821cu/parameters/rtw_country_code
+echo '"GB", 0x26 ac' > $W/ra/proc/net/rtl8821cu/wlan0/country_code
+printf '"GB", 0x26 ac\nch:  1, freq:2412, scan_type:0\nch:  6, freq:2437, scan_type:0\nch: 36, freq:5180, scan_type:0\nch: 52, freq:5260, scan_type:1\ntotal ch number:32\n' > $W/ra/proc/net/rtl8821cu/wlan0/chan_plan
+# USB: the radio's root hub and the dongle; the eject stand-in records each call and "ejects" with $W/eject-works
+U=$W/ra/sys/bus/usb/devices
+usbdev() { mkdir -p "${U:?}/$1"; echo $2 > "$U/$1/idVendor"; echo $3 > "$U/$1/idProduct"; echo 480 > "$U/$1/speed"; echo $4 > "$U/$1/devnum"; }
+rm -rf "${U:?}"/usb1 "${U:?}"/1-1; usbdev usb1 1d6b 0002 1; usbdev 1-1 0bda c820 2; mkdir -p "$U/1-1/power"; echo active > "$U/1-1/power/runtime_status"
+printf '#!%s sh\necho "eject $1" >> %s/eject-calls\n[ -f %s/eject-works ] && echo c820 > "$1/idProduct"\necho ejected\nexit 0\n' "$PWD/$OBBX" "$W" "$W" > $W/ra/xsrc/wcp-eject
+repack $W/ra
+rm -f $W/eject-calls $W/eject-works $W/ra/card/wcp-country.txt
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=3
+check "country: default GB, given to the driver at insmod (rtw_country_code=GB), logged" 'grep -q "8821cu.ko rtw_country_code=GB$" $W/stub-calls && grep -q "^== Wi-Fi country: GB (default)$" $R1 && grep -q "^  result 0 (rtw_country_code=GB)" $R1 && [ "$(grep -c "rtw_country_code" $W/stub-calls)" = 1 ]'
+check "the driver's view logged after loading it and once the access point is up (its parameter, its country, the lines for channels 36 and 6)" 'grep -q "^== Wi-Fi country in the driver (after loading the driver): parameter .GB.; country \"GB\", 0x26 ac" $R1 && grep -q "^== Wi-Fi country in the driver (access point up)" $R1 && grep -q "ch:  6, freq:2437, scan_type:0;ch: 36, freq:5180, scan_type:0;total ch number:32;" $R1 && ! grep -q "ch: 52" $R1'
+check "access point: 5 GHz channel 36 first, with the country (802.11d) and Apple's element for 5 GHz in beacons and association answers" 'grep -qx "country_code=GB" $HC && grep -qx "ieee80211d=1" $HC && grep -qx "hw_mode=a" $HC && grep -qx "channel=36" $HC && grep -qx "vendor_elements=dd0800a0400000020021" $HC && grep -qx "assocresp_elements=dd0800a0400000020021" $HC && grep -q "^access point up: mode a channel 36, country GB + Apple element$" $R1'
+check "the Apple element: Apple's OUI 00:A0:40, 8 bytes, as mofman's mod sends it" 'v=$(sed -n "s/^vendor_elements=//p" $HC); [ "${v#dd08}" != "$v" ] && [ "$(printf %s "$v" | cut -c5-10)" = 00a040 ] && [ ${#v} = 20 ]'
+check "dongle trip log after loading the drivers: USB devices with speed and power state, wlan0/hci0/usb0, the last role switch, the kernel's USB lines (not the card's)" 'grep -q "^== dongle (after loading the drivers) up=[0-9.]*: usb: 1-1=0bda:c820/480/active usb1=1d6b:0002/480/?; wlan0 yes (?); hci0 yes; usb0 no; last role switch: \[   59.013313\] RoleSwitch test line: mode 1; USB disks: none$" $R1 && grep -q "^  k: \[   58.902561\] usb 1-1: USB disconnect, device number 2$" $R1 && ! grep -q "k: .*mmc0" $R1'
+check "... and at the end of the test, with no kernel lines repeated; nothing about the CD (none there)" 'grep -q "^== dongle (end of the test)" $R1 && [ "$(grep -c "k: \[   58.902561\]" $R1)" = 1 ] && grep -q "^  k: no new USB lines in the kernel log$" $R1 && ! grep -q "driver CD" $R1 && [ ! -f $W/eject-calls ]'
+# country from the card; hostapd refuses the 5 GHz band (as without channel 36): 2.4 GHz channel 6 with the 2.4 GHz element
+printf ' de \r\n' > $W/ra/card/wcp-country.txt
+printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\ngrep -q "^hw_mode=a" "$1" && { echo "channel 36 not allowed"; exit 1; }\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$OBBX" "$W" > $W/ra/xsrc/hostapd; repack $W/ra
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2
+check "wcp-country.txt ' de ': DE (spaces and CR taken off, upper case), to the driver and hostapd" 'grep -q "8821cu.ko rtw_country_code=DE$" $W/stub-calls && grep -q "^== Wi-Fi country: DE (from wcp-country.txt)$" $R1 && grep -qx "country_code=DE" $HC'
+check "5 GHz refused: 2.4 GHz channel 6, with the 2.4 GHz Apple element; the 5 GHz try logged as failed" 'grep -qx "hw_mode=g" $HC && grep -qx "channel=6" $HC && grep -qx "vendor_elements=dd0800a0400000020022" $HC && grep -q "^access point failed: mode a channel 36, country DE + Apple element$" $R1 && grep -q "^access point up: mode g channel 6, country DE + Apple element$" $R1 && grep -q "^WCP_CHANNEL=6$" $W/ra/tmp/run/wcp/ap.env'
+for bad in Germany 1D "D E" ""; do
+    printf '%s\n' "$bad" > $W/ra/card/wcp-country.txt; tb "mypassword1"
+    check "wcp-country.txt '$bad': not two letters, so the default GB, said why" 'grep -q "^== Wi-Fi country: GB (wcp-country.txt is not two letters: the default)$" $R1 && grep -q "8821cu.ko rtw_country_code=GB$" $W/stub-calls'
+done
+rm -f $W/ra/card/wcp-country.txt
+# hostapd refuses any country/element: the last tries are exactly W007's settings
+printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\ngrep -q "^country_code=" "$1" && { echo "Line 4: unknown"; exit 1; }\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$OBBX" "$W" > $W/ra/xsrc/hostapd; repack $W/ra
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2
+check "hostapd refuses the new settings on both bands: then 5 GHz channel 36 with W007's settings, the conf exactly as W007 wrote it" '[ "$(grep -c "^hostapd " $W/net-calls)" = 3 ] && grep -q "^access point up: mode a channel 36, W007 settings: no country, no Apple element$" $R1 && [ "$(cat $HC)" = "$(printf "interface=wlan0\ndriver=nl80211\nssid=RCD330-TEST\nhw_mode=a\nchannel=36\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=mypassword1")" ]'
+printf '#!%s sh\necho "hostapd $*" >> %s/net-calls\necho AP-ENABLED\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' "$PWD/$OBBX" "$W" > $W/ra/xsrc/hostapd; repack $W/ra
+# Wi-Fi diagnostics (17 Dec 2026): wcp-hostapd-debug (hostapd -dd -t) and wcp-ap.txt "open"; without them nothing changes
+rm -f $W/ra/card/wcp-hostapd-debug $W/ra/card/wcp-ap.txt
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2
+check "no diagnostic card files: hostapd's command line is only the conf, the conf has the WPA2 lines, nothing said" '[ "$(grep "^hostapd " $W/net-calls)" = "hostapd $W/ra/tmp/wcp/hostapd.conf" ] && grep -qx wpa=2 $HC && grep -qx "wpa_passphrase=mypassword1" $HC && ! grep -q "hostapd debug\|wcp-ap.txt\|OPEN" $R1'
+: > $W/ra/card/wcp-hostapd-debug; printf 'open\r\n' > $W/ra/card/wcp-ap.txt
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2
+check "wcp-hostapd-debug: hostapd -dd -t (never -K); wcp-ap.txt 'open' (CR taken off): no wpa lines at all, both logged" '[ "$(grep "^hostapd " $W/net-calls)" = "hostapd -dd -t $W/ra/tmp/wcp/hostapd.conf" ] && ! grep -q "^wpa" $HC && grep -qx "ssid=RCD330-TEST" $HC && grep -qx "hw_mode=a" $HC && grep -q "^== hostapd debug output on (wcp-hostapd-debug)$" $R1 && grep -q "^== access point OPEN, no password (wcp-ap.txt)" $R1 && grep -q "^access point up: mode a channel 36, country GB + Apple element, OPEN (no password)$" $R1'
+rm -f $W/ra/card/wcp-hostapd-debug; echo wpa3 > $W/ra/card/wcp-ap.txt
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2
+check "wcp-ap.txt with an unknown word: the normal WPA2 access point, said why; no debug without the file" '[ "$(grep "^hostapd " $W/net-calls)" = "hostapd $W/ra/tmp/wcp/hostapd.conf" ] && grep -qx wpa=2 $HC && grep -q "^== wcp-ap.txt: \"wpa3\" is not known (only \"open\"): the normal WPA2 access point$" $R1'
+rm -f $W/ra/card/wcp-ap.txt
+# a wireless session (the translator's flag file) and the dongle going and coming during the test
+BGJ='sleep 1; echo x > $W/ra/tmp/wcp/wireless-session; sleep 2; rm -f $W/ra/tmp/wcp/wireless-session; sleep 1; echo "[   80.100000] usb 1-1: USB disconnect, device number 2" >> $W/dmesg-out; rm -rf $W/ra/sys/class/net/wlan0 "${U:?}/1-1"; sleep 2; mkdir -p $W/ra/sys/class/net/wlan0; usbdev 1-1 0bda c820 3'
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=9
+check "wireless session start and end (the flag file) each logged once with the dongle's state" '[ "$(grep -c "^== dongle (wireless session start)" $R1)" = 1 ] && [ "$(grep -c "^== dongle (wireless session end)" $R1)" = 1 ] && before "dongle (wireless session start)" "dongle (wireless session end)"'
+check "dongle loss logged (wlan0 gone, the USB device gone, the new kernel line), then its return; nothing restarted" 'grep -q "^== dongle (dongle LOST: wlan0 y->n, hci0 y->y) up=[0-9.]*: usb: usb1=1d6b:0002/480/?; wlan0 no; hci0 yes;" $R1 && grep -q "^  k: \[   80.100000\] usb 1-1: USB disconnect, device number 2$" $R1 && grep -q "^== dongle (dongle came: wlan0 n->y, hci0 y->y)" $R1 && ! grep -q "Wi-Fi and Bluetooth are started only at" $R1 && [ "$(grep -c "^hostapd " $W/net-calls)" = 1 ] && [ "$(grep -c "^start " $W/wcpd-calls)" = 1 ] && ! left'
+# the driver CD: at the start (ejected), then one that stays a CD (3 tries), re-plugged (3 new), the cap of 12
+usbdev 1-1 0bda 1a2b 2; : > $W/eject-works
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=2 CDSTEP=1
+check "driver CD at the test's start: ejected once (try 1 of 3), before the drivers load" '[ "$(grep -c "" $W/eject-calls)" = 1 ] && grep -q "^eject $U/1-1$" $W/eject-calls && grep -q "^== [0-9.]* driver CD (test start): 1-1 is 0bda:1a2b (device 2): eject, try 1 of 3$" $R1 && grep -q "^  eject exit 0 ejected; USB disks mounted by the radio: none$" $R1 && before "driver CD (test start)" "loading arc4"'
+rm -f $W/eject-calls $W/eject-works; usbdev 1-1 0bda c820 2
+BGJ='sleep 1; usbdev 1-1 0bda 1a2b 4; sleep 6; usbdev 1-1 0bda 1a2b 5'
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=12 CDSTEP=1
+check "a driver CD appearing during the test is ejected, at most 3 tries per device (port + device number), a re-plugged one 3 more" '[ "$(grep -c "" $W/eject-calls)" = 6 ] && [ "$(grep -c "driver CD (during the test): 1-1 is 0bda:1a2b (device 4): eject, try [123] of 3" $R1)" = 3 ] && [ "$(grep -c "driver CD (during the test): 1-1 is 0bda:1a2b (device 5): eject, try [123] of 3" $R1)" = 3 ] && ! grep -q "try 4 of 3" $R1 && grep -q "== DONE" $R1'
+rm -f $W/eject-calls; usbdev 1-1 0bda c820 2
+BGJ='for d in 11 12 13 14 15; do usbdev 1-1 0bda 1a2b $d; sleep 3.2; done'
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=18 CDSTEP=1
+check "at most 12 eject tries in one test, said once" '[ "$(grep -c "" $W/eject-calls)" = 12 ] && [ "$(grep -c "12 eject tries in this test already: no more" $R1)" = 1 ]'
+rm -f $W/eject-calls; usbdev 1-1 0bda c820 2
+# no dongle at the start; it comes during the test (a late plug-in)
+rm -rf $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0
+( i=0; until grep -q "nothing to pair" $W/ra/tmp/wcp/result.log 2>/dev/null || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; mkdir -p $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0 ) &
+tb "mypassword1" STEP=1 TICK=1 ROUNDS=4; wait
+check "no dongle at the start, then it comes (a late plug-in): logged, said that this test does not start it" 'grep -q "^== dongle (dongle came: wlan0 n->y, hci0 n->y)" $R1 && grep -q "Wi-Fi and Bluetooth are started only at the test.s start: not in this test" $R1 && [ ! -f $W/wcpd-calls ] && ! left'
+mkdir -p $W/ra/sys/class/net/wlan0 $W/ra/sys/class/bluetooth/hci0
+cp $W/dmesg.keep $W/stubs2/dmesg; rm -f $W/dmesg-out
+rm -rf $W/ra/sys/module/8821cu $W/ra/proc/net/rtl8821cu "${U:?}/1-1" "${U:?}/usb1"
 fi
 
 PP=$PKG/std_plus_pss-6.5inch_5614_VW_PQ_ROW_WCPPHONES.tar

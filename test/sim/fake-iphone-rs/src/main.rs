@@ -65,7 +65,9 @@ const USAGE: &str = "usage: fake-iphone <host> <port> <result.json> [options]
                        (DIR/alert-opus-48k-mono.au) for 2.5 s; TEARDOWN 100+101; media 2 s more; FLUSH; TEARDOWN 102.
                        The microphone's Opus packets are written to <result.json>.mic.au ([u16 BE length][packet])
   --garbage            with --audio-plan: every 7th audio packet carries random bytes instead of the codec's,
-                       every 50th has a broken tag (the translator must count them and carry on)";
+                       every 50th has a broken tag (the translator must count them and carry on)
+  --audio-rates2       with --audio-plan: the other rates the `opus` preset offers (W008): media AAC-LC 44.1 kHz stereo
+                       (DIR/tone-aaclc-44k-stereo.au) and voice Opus 24 kHz (DIR/voice-opus-24k-mono.au, 480 samples)";
 
 struct Opts {
     host: String,
@@ -89,6 +91,7 @@ struct Opts {
     timeout: f64,
     audio_plan: Option<String>,
     garbage: bool,
+    rates2: bool,
 }
 
 fn parse_opts() -> Result<Opts, String> {
@@ -164,6 +167,7 @@ fn parse_opts() -> Result<Opts, String> {
         },
         audio_plan: val("--audio-plan")?,
         garbage: flag("--garbage"),
+        rates2: flag("--audio-rates2"),
     })
 }
 
@@ -793,7 +797,7 @@ fn run(cx: &Arc<Ctx>, o: &Opts) -> Result<(), Fail> {
         screen = Some(need(sv.get("dataPort").and_then(Value::int), "screen SETUP reply has no dataPort")? as u16);
     }
     if let Some(dir) = &o.audio_plan {
-        audio_plan(cx, &mut c, uri, &shared, addr.ip(), local_ip, dir, o.garbage)?;
+        audio_plan(cx, &mut c, uri, &shared, addr.ip(), local_ip, dir, o.garbage, o.rates2)?;
     }
     let mut aports: Vec<(i64, u16)> = Vec::new();
     let mut audio_types: Vec<i64> = Vec::new();
@@ -1033,9 +1037,15 @@ fn port_of(v: &Value, ty: i64, key: &str) -> Option<u16> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: IpAddr, local_ip: IpAddr, dir: &str, garbage: bool) -> Result<(), Fail> {
-    let media = read_au(&format!("{dir}/tone-aaclc-48k-stereo.au"))?;
-    let voice = read_au(&format!("{dir}/voice-opus-16k-mono.au"))?;
+fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: IpAddr, local_ip: IpAddr, dir: &str, garbage: bool, rates2: bool) -> Result<(), Fail> {
+    // (media file, AAC-LC format bit, its rate; voice file, Opus format bit, samples per 20 ms)
+    let (mfile, mbit, mrate, vfile, vbit, vspf) = if rates2 {
+        ("tone-aaclc-44k-stereo.au", 0x400000i64, 44100u64, "voice-opus-24k-mono.au", 0x20000000i64, 480u32)
+    } else {
+        ("tone-aaclc-48k-stereo.au", 0x800000, 48000, "voice-opus-16k-mono.au", 0x10000000, 320)
+    };
+    let media = read_au(&format!("{dir}/{mfile}"))?;
+    let voice = read_au(&format!("{dir}/{vfile}"))?;
     let alert = read_au(&format!("{dir}/alert-opus-48k-mono.au"))?;
     let (scid_a, scid_b, scid_m) = (2234567890123u64, 3234567890123u64, 4234567890123u64);
     let okey = |id: u64| hkdf(shared, &format!("DataStream-Salt{id}"), "DataStream-Output-Encryption-Key");
@@ -1050,7 +1060,7 @@ fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: Ip
         ("spf", Value::Int(1024)),
         ("audioLatencyMs", Value::Int(1000)),
         ("streamConnectionID", Value::Int(scid_m as i64)),
-        ("audioFormat", Value::Int(0x800000)),
+        ("audioFormat", Value::Int(mbit)),
     ]);
     let (st, r) = c.plist(cx, "SETUP", uri, &Value::dict(vec![("streams", Value::Array(vec![m102]))]))?;
     check!(st == 200, "media SETUP {st}");
@@ -1065,7 +1075,7 @@ fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: Ip
         }
     }
     let stop_m = Arc::new(AtomicBool::new(false));
-    let hm = audio_sender(SocketAddr::new(host, mdp), local_ip, okey(scid_m), 96, 1024, media, Duration::from_micros(21_333), 20, garbage, stop_m.clone());
+    let hm = audio_sender(SocketAddr::new(host, mdp), local_ip, okey(scid_m), 96, 1024, media, Duration::from_nanos(1024 * 1_000_000_000 / mrate), 20, garbage, stop_m.clone());
     std::thread::sleep(Duration::from_secs(3));
     // 2. voice + microphone, alerts
     let mic = UdpSocket::bind((local_ip, 0))?;
@@ -1081,10 +1091,10 @@ fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: Ip
         ("audioType", Value::s("speechRecognition")),
         ("dataPort", Value::Int(mp as i64)),
         ("audioLatencyMs", Value::Int(80)),
-        ("spf", Value::Int(320)),
+        ("spf", Value::Int(vspf as i64)),
         ("supportsRTPPacketRedundancy", Value::Bool(true)),
         ("streamConnectionID", Value::Int(scid_a as i64)),
-        ("audioFormat", Value::Int(0x10000000)),
+        ("audioFormat", Value::Int(vbit)),
     ]);
     let a101 = Value::dict(vec![("type", Value::Int(101)), ("audioType", Value::s("default")), ("audioLatencyMs", Value::Int(80)), ("spf", Value::Int(960)), ("streamConnectionID", Value::Int(scid_b as i64)), ("audioFormat", Value::Int(0x40000000))]);
     let (st, r) = c.plist(cx, "SETUP", uri, &Value::dict(vec![("streams", Value::Array(vec![v100, a101]))]))?;
@@ -1095,7 +1105,7 @@ fn audio_plan(cx: &Arc<Ctx>, c: &mut Control, uri: &str, shared: &[u8], host: Ip
     let vdp = need(port_of(&rv, 100, "dataPort"), "voice SETUP reply has no 100 dataPort")?;
     let adp = need(port_of(&rv, 101, "dataPort"), "voice SETUP reply has no 101 dataPort")?;
     let stop_v = Arc::new(AtomicBool::new(false));
-    let hv = audio_sender(SocketAddr::new(host, vdp), local_ip, okey(scid_a), 100, 320, voice, Duration::from_millis(20), 3, garbage, stop_v.clone());
+    let hv = audio_sender(SocketAddr::new(host, vdp), local_ip, okey(scid_a), 100, vspf, voice, Duration::from_millis(20), 3, garbage, stop_v.clone());
     let ha = audio_sender(SocketAddr::new(host, adp), local_ip, okey(scid_b), 101, 960, alert, Duration::from_millis(20), 3, garbage, stop_v.clone());
     std::thread::sleep(Duration::from_millis(2500));
     stop_v.store(true, Ordering::Relaxed);

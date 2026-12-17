@@ -12,6 +12,9 @@ One translator per preset (the preset is read at start), chosen like on the car:
   opus          102 AAC-LC media -> radio 100 PCM 48 kHz stereo (big-endian, paced); 100 Opus voice + microphone
                 -> radio 100 PCM 16 kHz; 101 Opus alerts -> radio 101 PCM 48 kHz stereo; TEARDOWN 100+101 gives the
                 radio's 100 back to media; TEARDOWN 102 ends it; the microphone tone comes back as Opus
+  opus-rates2   W008's other offered rates: 102 AAC-LC 44.1 kHz -> radio 100 PCM 44.1 kHz stereo (0x800, paced at
+                44.1 kHz), 100 Opus 24 kHz + microphone -> radio 100 PCM 24 kHz mono (0x40); the microphone at 24 kHz
+                comes back as Opus; no resampling anywhere
   opus-garbage  the same with broken packets mixed in: counted, the session goes on
 `opus` needs a wcpd built with `--features codecs` (scripts/build/build-all.sh codecs wcpd_audio); with any other wcpd
 only the pcm scenarios run (and the opus ones are reported as skipped, not passed).
@@ -187,8 +190,10 @@ try:
         check(N, rc == 0 and not f['errors'], f'fake iPhone finished without errors {f["errors"]}')
         check(N, not m['errors'], f'mock radio saw nothing wrong (every audio SETUP is PCM) {m["errors"]}')
         fm = {(e['type'], e.get('audioType')): e for e in f['info_audio']['audioFormats']}
-        check(N, fm.get((102, 'media'), {}).get('audioOutputFormats') == 0x800000 and fm.get((100, 'telephony'), {}).get('audioInputFormats') == 0x10000000
-              and fm.get((101, 'default'), {}).get('audioOutputFormats') == 0x40000000, '/info offers AAC-LC 48k on 102, Opus 16k in/out on 100, Opus 48k on 101')
+        check(N, fm.get((102, 'media'), {}).get('audioOutputFormats') == 0xC00000 and fm.get((100, 'telephony'), {}).get('audioInputFormats') == 0x30000000
+              and fm.get((100, 'telephony'), {}).get('audioOutputFormats') == 0x30000000 and fm.get((100, 'speechRecognition'), {}).get('audioOutputFormats') == 0x30000000
+              and fm.get((101, 'default'), {}).get('audioOutputFormats') == 0x40000000 and fm.get((100, 'alert'), {}).get('audioOutputFormats') == 0x40000000,
+              '/info offers AAC-LC 44.1k + 48k on 102, Opus 16k + 24k in/out on 100 voice, Opus 48k on alerts (W008)')
         check(N, any(l.get('type') == 102 for l in f['info_audio']['audioLatencies']), '/info latencies cover 102')
         plan = f.get('audio_plan') or {}
         s0 = plan.get('setups', [{}])[0].get('streams', [{}])[0] if plan.get('setups') else {}
@@ -245,6 +250,43 @@ try:
         check(N, mm and int(mm.group(1)) > 200 and mm.group(2) == '0' and int(mm.group(5)) >= 80 and mm.group(7) == '2', f'summary: {end[end.find("audio decoder"):] if mm else end[-200:]}')
         check(N, 'audio: FLUSH: queued media dropped' in log and 'FLUSH: 200' in f['steps'], 'the iPhone\'s FLUSH drops the queued media and is answered 200 here (the radio answers 501)')
         check(N, re.search(r'audio preset: opus \(from file .*wcp-audio.txt\): 102 AAC-LC', log) is not None, 'preset, formats and library versions logged once at session start')
+        check(N, tr.stop(), 'translator still running at the end')
+
+        # ----- opus, the other rates (W008): AAC-LC 44.1 kHz media, Opus 24 kHz voice + microphone -----
+        tr = Translator('opus-rates2', 'opus\n')
+        m, f, rc, mres, fres = session(tr, 'session', ['--streams', 'screen', '--audio-plan', AUDIO, '--audio-rates2', '--frames', '10'],
+                                       ['--pcm-only', '--record-audio', '--mic-tone', '500'])
+        N = 'opus-rates2'
+        check(N, rc == 0 and not f['errors'] and not m['errors'], f'the session ran to its end, every radio SETUP PCM {f["errors"]} {m["errors"]}')
+        runs = m['audio_runs']
+        desc = [(r['type'], r['audioFormat'], r['audioType'], r['input']) for r in runs]
+        want = [(100, 0x800, 'media', False), (100, 0x40, 'speechRecognition', True), (101, 0x8000, 'default', False), (100, 0x800, 'media', False)]
+        check(N, desc == want, f'radio stream SETUPs: media 100 PCM 44.1k stereo, voice 100 PCM 24k mono + mic, alert 101 PCM 48k, media 100 again at 44.1k: {desc}')
+        check(N, all(r['max_payload'] <= 1460 and r.get('min_payload') == r['max_payload'] and r['seq_breaks'] == 0 and r['ts_breaks'] == 0 for r in runs),
+              f'packets fit, one size per stream, continuous RTP: {[(r.get("min_payload"), r["max_payload"], r["seq_breaks"], r["ts_breaks"]) for r in runs]}')
+        if len(runs) == 4:
+            b = raw(runs[0]); x = s16(b); L, R = x[0::2], x[1::2]
+            okl, dl = tone_ok(L[4410:], 44100, [440], [1000, 2000]); okr, dr = tone_ok(R[4410:], 44100, [1000], [440, 2000])
+            check(N, okl and okr, f'media PCM at 44.1 kHz (read at 44.1 kHz the tones are exact, so no resampling and no rate mix-up): left 440 Hz ({dl}), right 1 kHz ({dr})')
+            r0 = runs[0]; secs = r0['last'] - r0['first']; frames = r0['bytes'] / 4
+            check(N, 0.93 < frames / 44100 / max(secs, 0.01) < 1.07 and secs > 2, f'media paced at 44.1 kHz: {frames / 44100:.2f} s of audio over {secs:.2f} s')
+            v = s16(raw(runs[1]))
+            okv, dv = tone_ok(v[2400:], 24000, [300, 1200], [700, 2500])
+            check(N, okv and runs[1]['max_payload'] == 960, f'voice PCM 24 kHz mono in 960-byte (480-sample) packets: {dv}')
+            okm, dm = tone_ok(s16(raw(runs[3]))[0::2][4410:], 44100, [440], [1000, 2000])
+            check(N, okm, f'media back on the radio\'s 100 after voice, again at 44.1 kHz: {dm}')
+        mic = read_au(fres + '.mic.au') if os.path.exists(fres + '.mic.au') else []
+        ok_mic, dmic = False, 'no packets'
+        if mic:
+            ogg_opus(mic, 24000, os.path.join(tr.dir, 'mic.opus'))
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(tr.dir, 'mic.opus'), '-f', 's16le', '-ac', '1', '-ar', '24000', os.path.join(tr.dir, 'mic.raw')], check=False)
+            if os.path.exists(os.path.join(tr.dir, 'mic.raw')):
+                y = s16(open(os.path.join(tr.dir, 'mic.raw'), 'rb').read(), big=False)
+                ok_mic, dmic = tone_ok(y[2400:], 24000, [500], [250, 1000, 3000])
+        check(N, len(mic) >= 80 and f['mic_bad'] == 0 and all(toc_ms(p) == 20.0 for p in mic), f'{len(mic)} microphone packets (from the radio\'s 24 kHz PCM), each one whole 20 ms Opus frame')
+        check(N, ok_mic, f'they decode (ffmpeg) to the 500 Hz tone: {dmic}')
+        log = tr.text()
+        check(N, 'AAC-LC 44100 Hz 2 ch' in log and 'Opus 24000 Hz mono + microphone -> the radio\'s 100 as PCM 0x40' in log, 'the log names the rates and the radio formats')
         check(N, tr.stop(), 'translator still running at the end')
 
         # ----- opus with garbage -----

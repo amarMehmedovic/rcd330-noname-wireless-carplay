@@ -42,7 +42,7 @@ Your own 5614 update file, unchanged, with three small additions:
 
 - the wireless files (`/opt/wcp`);
 - two lines in the radio's start script (`/opt/launch.sh`);
-- System information shows **5614-W007** (this build's number; older builds showed W004, W005, W006). **The number goes up with every new WCPFULL build**,
+- System information shows **5614-W008** (this build's number; older builds showed W004 to W007). **The number goes up with every new WCPFULL build**,
   so you can always see which build is on the radio. (Builds 1–3 showed `5614-WCPF`.)
 
 Every one of the 3706 files in your update file is still in it, byte for byte and in the same order. Only two
@@ -283,6 +283,8 @@ it about once a minute.
    - Optional: an empty file `wcp-listen` runs the listen test (logs what the iPhone asks) instead of wireless
      CarPlay.
    - Optional: `wcp-ssh-key.pub` and `wcp-ssh-off` (see "SSH"), `wcp-standby.txt` (see "Standby").
+   - Optional: `wcp-country.txt` with a two-letter Wi-Fi country in the first line (default GB; see "Wi-Fi country
+     and the dongle log").
 2. Car parked, **no cable** in the USB port. Plug the **dongle** into the USB port **first**, then put the card in
    (the dongle must be in when the test starts after your restart; a dongle plugged in later is not used).
 3. **The card can go in at any time** (since W004), before or after switching on, also after a long
@@ -305,6 +307,8 @@ it about once a minute.
    - During CarPlay, press the **APP** key once. The App-Connect screen with **Disconnect** should show your
      iPhone's name in the middle ("Connecting through Apple CarPlay" shows it too). A photo helps. If the name is
      missing or garbled, note how it looks; the session itself does not depend on it.
+   - **Don't press Disconnect on App-Connect during a wireless session** (it probably cuts the USB port's power, and the dongle with it). End a session on the
+     iPhone, or let the test end.
 9. Try it, then wait until the 5 minutes are over (`wcp-status.txt` then says "test ended"). If you must switch off
    earlier, the logs up to the last minute are on the card (the load summary is then missing).
 
@@ -320,18 +324,44 @@ and in again after the test ended. Switching the radio off and on also works.
 Writes to the card are fewer now: the logs are kept in the radio's memory and copied to the card at the start, about
 30 s in, then every 60 s and at the end (before: after every line). Switching off mid-test loses at most the last minute.
 
+### Wi-Fi country and the dongle log (since W008)
+
+**Country.** The Wi-Fi uses country **GB** (a pick: mofman's working car setup; the EU countries have the same rules
+for 5 GHz channel 36). A file `wcp-country.txt` on the card with another two-letter code in its first line (`DE`, `AT`,
+`BA` …; spaces and small letters are fine; anything else means GB) changes it. The country goes to the Wi-Fi driver
+when it loads (the radio has no other way to tell it: no regulatory helper on the radio) and into the access point's
+announcements (802.11d), which also carry Apple's marker, as mofman's Desay mod sends it. If the access point does not
+come up with these, it tries again with exactly W007's settings, so W008 is never worse than W007.
+
+**Lines in `wcp-result.txt`:**
+- `== Wi-Fi country: GB (default)` or `(from wcp-country.txt)`; the driver load shows `result 0 (rtw_country_code=GB)`.
+- `== Wi-Fi country in the driver (after loading the driver)` and `(access point up)`: the country the driver took
+  (`"GB", 0x26 ac`) and its lines for channels 36 and 6 (`scan_type:0` = it may send there; `1` = listen only).
+- `access point up: mode a channel 36, country GB + Apple element`; a failed try says `access point failed: …`; the
+  fallback says `W007 settings: no country, no Apple element`.
+- `== dongle (<when>) up=<seconds>: usb: <port>=<ID>/<Mb/s>/<power state> …; wlan0 yes (up) …; hci0 …; usb0 …; last
+  role switch: …; USB disks: …`, then `k:` lines (the kernel's new USB lines). `<when>`: after loading the drivers,
+  wireless session start / end, dongle LOST, dongle came, end of the test. `usb1` is the radio's own port (its root
+  hub); `usb0` is up only in cable CarPlay (the port in device mode). The port's power switch itself cannot be read on
+  this radio: a power cut shows as the dongle disappearing plus `USB disconnect` lines.
+- `driver CD (test start)` / `(during the test)`: the dongle showed up as its small driver CD (`0bda:1a2b`) and was
+  ejected (up to 3 tries per plug-in, 12 per test), with the USB disks the radio had mounted at that moment. A dongle
+  that comes up only during the test is logged ("dongle came"), but Wi-Fi and Bluetooth are started only at the
+  test's start: rerun the test (fresh `wcp-test`) to use it.
+- `wcp-vmf.txt` names the radio's own requests for a USB device reset or a USB role switch, if any (both would cut
+  the dongle off).
+
 ### Sound: `wcp-audio.txt`
 
 CarPlay sound may be missing: the radio only takes plain (PCM) audio, and over Wi-Fi the iPhone may send compressed
 audio. This package's translator has the sound decoders built in (FFmpeg's AAC decoder and Opus; about 1.6 MB).
-They only run when you ask for them: **without `wcp-audio.txt` on the card the translator behaves exactly as
-before** (same offer to the iPhone, same session; checked on the build machine and in the emulator).
-
-When to use it: if wireless CarPlay works but there is **no sound** (or the iPhone drops the session as soon as
-sound starts) with no file, put `wcp-audio.txt` on the card, one word in the first line, and run the test again:
+**Since W009 `opus` is the default:** without `wcp-audio.txt` on the card the translator offers compressed sound
+and decodes it (no file needed). A `wcp-audio.txt` on the card, one word in the first line, picks another setting:
 
 1. **`opus`, try this first.** The iPhone sends compressed sound; the translator turns it into plain sound for the
-   radio, and turns the car's microphone into compressed sound for the iPhone. The same setup played music and
+   radio, and turns the car's microphone into compressed sound for the iPhone. Since W008 it offers Opus at 16 and
+   24 kHz for voice (mofman's iPhone picked 24 kHz) and AAC at 44.1 and 48 kHz for music; the radio takes each of these
+   rates as plain sound, so nothing is resampled. The same setup played music and
    carried calls with the car's microphone on the Desay 187B wireless mod (mofman's Desay mod docs, public). There,
    the plain-sound-only list made the iPhone refuse sound.
 2. **`pcm-typed`**: plain sound only, but listed the way a wireless head unit lists it. Try this if `opus` gives no
@@ -551,6 +581,10 @@ takes off only the button.
 
 ## Checksums (SHA-256)
 
+- WCPFULL **W008**: `d591b7b8bd29c35cb2c996096499caefa23440ff6f5dc91b1f9b0179469ba36b` (16 Dec 2026: Wi-Fi country (default GB,
+  `wcp-country.txt`) for the driver and the access point, Apple's element in the access point's announcements, the dongle
+  log, the driver CD ejected also during the test, Opus 24 kHz and AAC 44.1 kHz in the `opus` sound setting; see "Wi-Fi
+  country and the dongle log". W007 is kept as `build/packages/old/WCPFULL-W007-63282c91-was-in-flash.tar`).
 - WCPFULL **W007**: `63282c9150209696b50fba800a56f08f1e3a4c451ca2e15fac14484a9e9e1a76` (16 Dec 2026: the radio is left on
   version 7.4.0.5, so your plain VW update is accepted for the way back to stock, and WCPFULL again too; WCPREMOVE
   deleted; a card the radio cannot write to (e.g. write-locked) now leaves a history line saying why. W006 is kept as

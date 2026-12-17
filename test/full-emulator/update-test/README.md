@@ -100,7 +100,7 @@ stand-in (`cardtest-reboot.sh`) is no longer reached, so boot 1 below ends at "a
 (no "CARDTEST END"); start boot 2 by hand (`UT_CARDDIR`). The kit has not been adapted or run with W006.
 
 **States (checked 16 Dec 2026, read only).** In the native cache (`$C` below): `update-state.tar` is an old
-WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = W007's install (since 16 Dec 2026; copy in
+WCPTEST8 + WCPPHONES state (14 Dec), `desk-state.tar` = `owner-state.tar` = W008's install (since 16 Dec 2026, copy in `build/phase3-runs/w008-native/installed-state.tar`; W007's was in
 `build/phase3-runs/w007-native/installed-state.tar`; before: the diagnostic build's, 1d26e758…), so **none holds W004**. W004's installed state is `build/phase3-runs/watch-native/installed-state.tar` (Mac side).
 The seed (only `opt/stdplus.ini` and `pss1/stdplus.ini` as a real ENTRY_CMD leaves them, coding 1/3/1; 4 KiB) is
 today `$C/update-state.before.tar`; every `emu.sh state … --state` overwrites that name, so copy it away first.
@@ -142,6 +142,15 @@ they are), so their paths are the container's: the native cache is `/native-cach
 One emulator at a time; quit with `printf 'quit\n' | nc -U /tmp/mon.sock`. Boot 2's card holds no SSH key and no
 standby file this way (add `wcp-ssh-key.pub` / `wcp-standby.txt` to `quick-card/` to test those). The W004 run's logs
 and card copies are in `build/phase3-runs/watch-native/`.
+
+## Results (16 Dec 2026, W008: install + 1-minute test boot, no dongle)
+
+Seed + `UT_OPTFS=33 layer flash` W008 (d591b7b8…): installed, 31376 KiB free, `5614-W008`. `UT_CARDTEST=2` with a card holding
+`wcp-test.armed` + `wcp-minutes.txt` = 1: test started at 4.6 s, ended at 64.4 s; `== Wi-Fi country: GB (default)`, 8821cu
+`result 0 (rtw_country_code=GB)`, the driver's parameter read back as `GB` (no wlan0, so no proc lines); `== dongle (after
+loading the drivers)` and `(end of the test)` lines; no driver-CD lines (none there). `desk-state.tar` = `owner-state.tar` =
+`build/desk-test/desk-state.tar` = this install's state (f0a05615…; the old copy `build/desk-test/old/desk-state.before-w008.tar`).
+Logs and card: `build/phase3-runs/w008-native/`.
 
 ## Results (16 Dec 2026, W007: back to stock with the plain VW update)
 

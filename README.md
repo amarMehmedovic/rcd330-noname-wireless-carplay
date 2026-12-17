@@ -125,7 +125,7 @@ land in the git-ignored [`flash/`](flash/README.md) folder. Put **exactly one** 
   name, as for a cable phone.
 - **Phones button** (separate add-on): a list of up to 5 known phones on the App-Connect screen, to switch phones,
   forget one or add a new one.
-- **Audio presets** on the SD card (`wcp-audio.txt`): `pcm` (default), `pcm-typed`, or `opus` (decodes AAC-LC
+- **Audio presets** on the SD card (`wcp-audio.txt`): `opus` (default since W009), `pcm`, or `pcm-typed` (`opus` decodes AAC-LC
   media and Opus voice to PCM for the radio, and encodes the microphone to Opus). The decoders (FFmpeg `aac_fixed`,
   libopus) are in the install package's `wcpd`; without the file it behaves exactly as before.
 - **Load log** during an SD-card test (`wcp-load.txt`): the radio's CPU, memory and busiest programs every 10 s,

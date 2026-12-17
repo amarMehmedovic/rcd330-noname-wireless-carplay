@@ -49,12 +49,13 @@
 # If the plug-in did not get bound in the test boot, the translator cannot work: the listen test runs instead.
 # The translator and the listen test use the same port, so only one of them runs per test.
 # Options on the card: wcp-listen (the WCPTEST7 listen test instead of the translator), wcp-nokey, wcp-airplay.txt,
-# wcp-ssh-key.pub (SSH for debugging, keys only), wcp-ssh-off, wcp-standby.txt (standby grace time in seconds).
+# wcp-ssh-key.pub (SSH for debugging, keys only), wcp-ssh-off, wcp-standby.txt (standby grace time in seconds),
+# wcp-country.txt (the Wi-Fi country, two letters; default GB).
 # Standby (car switched off): the CarPlay session ends; Wi-Fi, SSH and Bluetooth stay on for the grace time (120 s),
 # then go off until the radio wakes (if the test's time is not over). See the "standby" part below.
 # Card writes in a test (16 Dec 2026, audio cuts heard in a boot with a failing card in): the logs stay in our RAM
 # disk and are copied to the card every 2 minutes and at the end, one sync per copy; only the arming lines and the first note of a found trigger (wcp-status.txt) are synced one by one.
-# R, STEP, ROUNDS, TICK, WSTEP, WPOLLS, WNOCARD, WCP_STANDBY_GRACE are only used to test this script off the
+# R, STEP, ROUNDS, TICK, CDSTEP, WSTEP, WPOLLS, WNOCARD, WCP_STANDBY_GRACE are only used to test this script off the
 # radio.
 # On flash (/opt/wcp) are only this script, boot.sh, busybox, the plug-in and programs.tar.xz; everything else is
 # unpacked from that archive into our own RAM disk (/tmp/wcp/bin) at the start of the test boot and runs from there.
@@ -631,19 +632,74 @@ $X/wcpd --mfi-test >> "$L" 2>&1
 say "  exit $?"
 
 say "== usb devices before"; usb
-for d in ${R}/sys/bus/usb/devices/*; do
-    if [ -f "$d/idVendor" ] && [ "$(cat $d/idVendor):$(cat $d/idProduct)" = "0bda:1a2b" ]; then
-        say "== dongle is in CD mode, ejecting"
-        out=$($X/wcp-eject "$d" 2>&1); say "  eject $? $out"
-        sleep ${STEP:-10}
-    fi
-done
+# ---- the dongle's driver CD (W008, docs/car/DONGLE-TRIP.md): many RTL8821CU dongles first show up as a small CD
+# (0bda:1a2b) and become Wi-Fi + Bluetooth only after it is ejected. Looked for here and then every 10 s during the
+# test (the main loop below): at most 3 tries per device (its port and device number: a re-plugged CD gets 3 new
+# ones), 12 in all. Only reads sysfs to find it; wcp-eject sends the eject to that one device.
+CDLIST=   # "<port>#<devnum>=<tries>" per driver CD seen
+CDALL=0
+CDCAP=
+CDHIT=
+sdmounts() { _sm=; while read _dv _mp _r; do case "$_dv" in /dev/sd*) _sm="$_sm $_dv $_mp;" ;; esac; done < ${R}/proc/mounts; echo "${_sm:- none}"; }
+cdscan() { # $1 = when
+    for _d in ${R}/sys/bus/usb/devices/*; do
+        [ -f "$_d/idProduct" ] || continue
+        _v=; _p=; read _v < "$_d/idVendor"; read _p < "$_d/idProduct"
+        [ "$_v:$_p" = 0bda:1a2b ] || continue
+        _n=; [ -f "$_d/devnum" ] && read _n < "$_d/devnum"
+        _key="${_d##*/}#${_n:-x}"; _t=0; _rest=
+        for _e in $CDLIST; do if [ "${_e%=*}" = "$_key" ]; then _t=${_e##*=}; else _rest="$_rest $_e"; fi; done
+        [ $_t -lt 3 ] || continue
+        if [ $CDALL -ge 12 ]; then
+            [ -n "$CDCAP" ] || say "== $(upt) driver CD ($1): ${_d##*/} still a CD, but 12 eject tries in this test already: no more"
+            CDCAP=1; continue
+        fi
+        _t=$((_t+1)); CDALL=$((CDALL+1)); CDLIST="$_rest $_key=$_t"; CDHIT=1
+        say "== $(upt) driver CD ($1): ${_d##*/} is 0bda:1a2b (device ${_n:-?}): eject, try $_t of 3"
+        _o=$($B timeout -s KILL 10 $X/wcp-eject "$_d" 2>&1); _rc=$?
+        say "  eject exit $_rc $_o; USB disks mounted by the radio:$(sdmounts)"
+    done
+}
+cdscan "test start"
+[ -n "$CDHIT" ] && sleep ${STEP:-10}
+# ---- Wi-Fi country (W008): the driver's own channel plan (8821cu's rtw_country_code parameter; the radio has no CRDA
+# and our cfg80211 no built-in database, so a country set later through cfg80211 never reaches the driver), and the
+# access point's country_code + 802.11d (the country element in its beacons). Default GB: a pick, the same as
+# mofman's working car setup; GB and the EU countries share the driver's plan 0x26 (channel 36 allowed).
+# wcp-country.txt on the card (first line, two letters) changes it.
+CC=GB; CCWHY=default
+ccread() {
+    _c=; { IFS= read -r _c < "$C/wcp-country.txt"; } 2>/dev/null
+    _c=${_c%"$(printf '\r')"}
+    while :; do case "$_c" in ' '*|'	'*) _c=${_c#?} ;; *' '|*'	') _c=${_c%?} ;; *) break ;; esac; done
+    case "$_c" in
+        [A-Za-z][A-Za-z]) CC=$(echo "$_c" | $B tr a-z A-Z); CCWHY="from wcp-country.txt" ;;
+        *) CCWHY="wcp-country.txt is not two letters: the default" ;;
+    esac
+}
+[ -f "$C/wcp-country.txt" ] && ccread
+say "== Wi-Fi country: $CC ($CCWHY)"
+# Wi-Fi diagnostics (17 Dec 2026, desk test: an iPhone could not join): wcp-hostapd-debug on the card runs hostapd
+# with -dd -t (its debug output, no keys, goes into wcp-wifi.txt); wcp-ap.txt with the first line "open" makes an
+# OPEN access point (no password; only to see whether a phone can join at all; never the default). Without these
+# files hostapd's settings and command line are exactly as before.
+HAPD=; [ -f "$C/wcp-hostapd-debug" ] && { HAPD="-dd -t"; say "== hostapd debug output on (wcp-hostapd-debug)"; }
+APSEC=wpa2; _a=; { IFS= read -r _a < "$C/wcp-ap.txt"; } 2>/dev/null; _a=${_a%"$(printf '\r')"}
+case "$_a" in
+    open) APSEC=open; say "== access point OPEN, no password (wcp-ap.txt): a diagnostic, Wi-Fi details for CarPlay will not match" ;;
+    '') ;;
+    *) say "== wcp-ap.txt: \"$_a\" is not known (only \"open\"): the normal WPA2 access point" ;;
+esac
 for m in arc4 hmac sha256_generic ccm cfg80211 bluetooth rfcomm btusb 8821cu; do
     say "loading $m"
     # the two that touch the dongle (never run with a real one before): the log onto the card first, so a hang or
     # a kernel crash there leaves "loading btusb" / "loading 8821cu" as the last line on the card
     case $m in btusb|8821cu) copylogs ;; esac
-    out=$(insmod "$X/$m.ko" 2>&1); say "  result $? $out"
+    if [ $m = 8821cu ]; then
+        out=$(insmod "$X/$m.ko" rtw_country_code=$CC 2>&1); say "  result $? (rtw_country_code=$CC) $out"
+    else
+        out=$(insmod "$X/$m.ko" 2>&1); say "  result $? $out"
+    fi
     sleep ${STEP:-2}
 done
 n=0
@@ -655,6 +711,83 @@ say "== network"; say "$(ls ${R}/sys/class/net)"
 say "== bluetooth"; say "$(ls ${R}/sys/class/bluetooth 2>&1)"
 say "== waited $((n * ${STEP:-2})) s for wlan0 and hci0: wlan0 $([ -e ${R}/sys/class/net/wlan0 ] && echo yes || echo no), hci0 $([ -e ${R}/sys/class/bluetooth/hci0 ] && echo yes || echo no)"
 say "== kernel log, last 40 lines after loading the modules"; say "$($B timeout -s KILL 3 dmesg 2>/dev/null | $B tail -n 40)"
+# What the Wi-Fi driver ended up using (read only): its parameter, and with wlan0 its own country and the lines of its
+# channel list for channels 36 and 6 (scan_type 0 = the access point may send there, 1 = listen only).
+wcountry() { # $1 = when
+    _pp=-; [ -f ${R}/sys/module/8821cu/parameters/rtw_country_code ] && { read -r _pp < ${R}/sys/module/8821cu/parameters/rtw_country_code; } 2>/dev/null
+    _pd=${R}/proc/net/rtl8821cu/wlan0
+    if [ -d $_pd ]; then
+        say "== Wi-Fi country in the driver ($1): parameter '$_pp'; country $($B timeout -s KILL 3 cat $_pd/country_code 2>&1 | $B head -n 2 | $B tr '\n' ' ')"
+        say "  $($B timeout -s KILL 3 cat $_pd/chan_plan 2>&1 | $B grep -E 'chplan|^"|ch: *36,|ch: *6,|total ch' | $B tr '\n' ';')"
+    else
+        say "== Wi-Fi country in the driver ($1): parameter '$_pp'; no $_pd (no wlan0)"
+    fi
+}
+wcountry "after loading the driver"
+# ---- dongle trip log (W008, docs/car/DONGLE-TRIP.md): a short block after loading the drivers, at each wireless
+# session's start and end (the translator's flag file), whenever wlan0 or hci0 goes or comes, and at the test's end:
+# every USB device (port=ID/speed in Mb/s/power state; usb1 is the radio's own port, the root hub), wlan0 (operstate),
+# hci0, usb0 (the radio's own gadget link: up only in cable CarPlay, i.e. the port in device mode), the kernel's
+# last note of a USB role switch (connect_mgr's writes, logged by the radio's kernel), the USB disks the radio has
+# mounted (a driver CD?), and the kernel's USB lines since the last block. Read only. The port's power switch is
+# not readable on this kernel (no port files in sysfs, no USB debugfs): a power cut shows as the dongle and the
+# root hub's devices going (and "USB disconnect" lines).
+KLAST=
+NL='
+'
+dtrip() { # $1 = when
+    _ul=
+    for _d in ${R}/sys/bus/usb/devices/*; do
+        [ -f "$_d/idVendor" ] || continue
+        _v=; _p=; _s=; _w=
+        read _v < "$_d/idVendor"; read _p < "$_d/idProduct"
+        [ -f "$_d/speed" ] && read _s < "$_d/speed"
+        [ -f "$_d/power/runtime_status" ] && read _w < "$_d/power/runtime_status"
+        _ul="$_ul ${_d##*/}=$_v:$_p/${_s:-?}/${_w:-?}"
+    done
+    _w0=no; [ -e ${R}/sys/class/net/wlan0 ] && { _o=; read _o < ${R}/sys/class/net/wlan0/operstate; _w0="yes (${_o:-?})"; } 2>/dev/null
+    _h0=no; [ -e ${R}/sys/class/bluetooth/hci0 ] && _h0=yes
+    _u0=no; [ -e ${R}/sys/class/net/usb0 ] && { _o=; read _o < ${R}/sys/class/net/usb0/operstate; _u0="yes (${_o:-?})"; } 2>/dev/null
+    _rs=$($B timeout -s KILL 3 dmesg 2>/dev/null | $B grep RoleSwitch | $B tail -n 1)
+    say "== dongle ($1) up=$(upt): usb:${_ul:- none}; wlan0 $_w0; hci0 $_h0; usb0 $_u0; last role switch: ${_rs:-none in the kernel log}; USB disks:$(sdmounts)"
+    _k=$($B timeout -s KILL 3 dmesg 2>/dev/null | $B grep -E 'usb [0-9]+-[0-9.]+:|USB disconnect|RoleSwitch|[vV][bB][uU][sS]|over-current|hci0' | $B tail -n 12)
+    _seen=; [ -n "$KLAST" ] || _seen=1
+    case "$_k" in *"$KLAST"*) ;; *) _seen=1 ;; esac
+    _kn=0
+    while IFS= read -r _x; do
+        [ -n "$_x" ] || continue
+        [ -n "$_seen" ] && { say "  k: $_x"; _kn=$((_kn+1)); }
+        [ "$_x" = "$KLAST" ] && _seen=1
+    done <<EOF
+$_k
+EOF
+    [ $_kn -gt 0 ] || say "  k: no new USB lines in the kernel log"
+    [ -n "$_k" ] && KLAST=${_k##*"$NL"}
+}
+dtrip "after loading the drivers"
+# the state the main loop compares against (wtick)
+SESS=
+DST="$([ -e ${R}/sys/class/net/wlan0 ] && echo y || echo n)$([ -e ${R}/sys/class/bluetooth/hci0 ] && echo y || echo n)"
+CDACC=0
+wtick() { # $1 = seconds since the last call; built-ins only, except when something changed
+    if [ -f $T/wireless-session ]; then
+        [ -n "$SESS" ] || { SESS=1; dtrip "wireless session start"; }
+    elif [ -n "$SESS" ]; then
+        SESS=; dtrip "wireless session end"
+    fi
+    _a=n; [ -e ${R}/sys/class/net/wlan0 ] && _a=y
+    _b=n; [ -e ${R}/sys/class/bluetooth/hci0 ] && _b=y
+    if [ "$_a$_b" != "$DST" ]; then
+        case "$DST:$_a$_b" in
+            y?:n?|?y:?n) dtrip "dongle LOST: wlan0 ${DST%?}->$_a, hci0 ${DST#?}->$_b" ;;
+            *) dtrip "dongle came: wlan0 ${DST%?}->$_a, hci0 ${DST#?}->$_b"
+               [ -n "$DONGLE" ] || say "  (Wi-Fi and Bluetooth are started only at the test's start: not in this test; a fresh wcp-test on the card runs the test again)" ;;
+        esac
+        DST=$_a$_b
+    fi
+    CDACC=$((CDACC + $1))
+    if [ $CDACC -ge ${CDSTEP:-10} ]; then CDACC=0; cdscan "during the test"; fi
+}
 copylogs
 
 CR=$(printf '\r')
@@ -754,33 +887,50 @@ ssh_stop() { # the listener, every connection it took, and what those started
 # ---- Wi-Fi access point
 CHANNEL=
 APMODE=
-start_ap() { # $1 = hw_mode, $2 = channel
+APEXT=
+# $3 = ext (W008): the country ($CC, 802.11d: a country element in the beacons) and Apple's vendor element in the
+# beacons, probe answers and association answers (as mofman's mod sends it: Apple's OUI 00:A0:40, then flags 0x20 plus
+# the band, 0x01 = 5 GHz, 0x02 = 2.4 GHz); plain = exactly W007's settings (the last try, so W008 is never worse).
+# hostapd waits up to 5 s for the radio's regulatory answer to the country (there is none: no CRDA), then goes on.
+start_ap() { # $1 = hw_mode, $2 = channel, $3 = ext or plain
     {
         echo interface=wlan0
         echo driver=nl80211
         echo ssid=RCD330-TEST
+        if [ "$3" = ext ]; then
+            echo country_code=$CC
+            echo ieee80211d=1
+        fi
         echo hw_mode=$1
         echo channel=$2
         echo ieee80211n=1
         echo wmm_enabled=1
-        echo wpa=2
-        echo wpa_key_mgmt=WPA-PSK
-        echo rsn_pairwise=CCMP
-        echo "wpa_passphrase=$PASS"
+        if [ $APSEC = wpa2 ]; then
+            echo wpa=2
+            echo wpa_key_mgmt=WPA-PSK
+            echo rsn_pairwise=CCMP
+            echo "wpa_passphrase=$PASS"
+        fi
+        if [ "$3" = ext ]; then
+            case $1 in a) _ie=dd0800a0400000020021 ;; *) _ie=dd0800a0400000020022 ;; esac
+            echo vendor_elements=$_ie
+            echo assocresp_elements=$_ie
+        fi
     } > $T/hostapd.conf
-    $X/hostapd $T/hostapd.conf > $T/hostapd.log 2>&1 &
+    $X/hostapd $HAPD $T/hostapd.conf > $T/hostapd.log 2>&1 &
     AP=$!
     n=0
+    _what="mode $1 channel $2, $([ "$3" = ext ] && echo "country $CC + Apple element" || echo "W007 settings: no country, no Apple element")$([ $APSEC = open ] && echo ", OPEN (no password)")"
     while [ $n -lt 15 ] && kill -0 $AP 2>/dev/null; do
         case "$(cat $T/hostapd.log)" in
-            *AP-ENABLED*) say "access point up: mode $1 channel $2"; CHANNEL=$2; APMODE=$1; APGONE=; return 0 ;;
+            *AP-ENABLED*) say "access point up: $_what"; CHANNEL=$2; APMODE=$1; APEXT=$3; APGONE=; return 0 ;;
         esac
         sleep 1; n=$((n+1))
     done
     kill $AP 2>/dev/null
     wait $AP 2>/dev/null
     AP=
-    say "access point failed: mode $1 channel $2"
+    say "access point failed: $_what"
     cat $T/hostapd.log >> "$L"
     return 1
 }
@@ -859,8 +1009,9 @@ if [ -z "$PASS" ]; then
     say "== no Wi-Fi password, access point skipped"
 elif [ -e ${R}/sys/class/net/wlan0 ]; then
     say "== access point"
-    if start_ap a 36 || start_ap g 6; then
+    if start_ap a 36 ext || start_ap g 6 ext || start_ap a 36 plain || start_ap g 6 plain; then
         ap_addr
+        wcountry "access point up"
     fi
 else
     say "== no wlan0, access point skipped"
@@ -903,7 +1054,7 @@ power_tick() { # $1 = seconds since the last call
             say "== $(cat ${R}/proc/uptime) awake again after about $SBFOR s: Wi-Fi, SSH and Bluetooth come back"
             DOWN=
             if [ -n "$APMODE" ] && [ -e ${R}/sys/class/net/wlan0 ]; then
-                start_ap $APMODE $CHANNEL && ap_addr && ssh_start
+                start_ap $APMODE $CHANNEL $APEXT && ap_addr && ssh_start
             fi
             if [ -n "$WANTBT" ] && [ -e ${R}/sys/class/bluetooth/hci0 ]; then
                 $X/rtk-btfw hci0 $X/rtl8821c_fw.bin $X/rtl8821c_config.bin >> "$L" 2>&1
@@ -968,6 +1119,9 @@ elif [ -e ${R}/sys/class/bluetooth/hci0 ]; then
             echo WCP_VMF_HELPER=$X/wcp-vmf
             # (the card only for wcp-audio.txt; the VMF log goes into RAM and onto the card with the other logs)
             echo "WCP_CARD_DIR=$C"
+            # Sound: opus is the default since W009 (owner, 17 Dec 2026): over Wi-Fi the iPhone wants AAC/Opus, the
+            # radio plays PCM only, so wcpd decodes. A wcp-audio.txt on the card (e.g. "pcm") still decides.
+            [ -f "$C/wcp-audio.txt" ] || echo WCP_AUDIO=opus
             echo WCP_VMF_LOG=$T/vmf.log
             # standby: the session ends, none starts until the radio wakes (the watcher below writes the file)
             echo WCP_POWER_FILE=$T/power
@@ -1000,8 +1154,9 @@ if [ -n "$DONGLE" ]; then
 else
     status "$ID8 up=$(upt): no dongle seen (no wlan0, no hci0): nothing to pair; the test runs on for the load log until uptime $ENDT s"
     say "== no Wi-Fi access point and no Bluetooth (no dongle?): nothing to pair. The test still runs $MIN minutes from the test boot's start (until uptime $ENDT s) for the load log: use the radio as usual (FM, USB music, cable CarPlay)"
-    # nothing to watch between the copies: one sleep per round (fewer processes started while the load is measured)
-    TICK=${TICK:-${STEP:-30}}
+    # little to watch between the copies: one sleep per 10 s (the driver CD, wlan0/hci0: built-ins only; fewer
+    # processes started while the load is measured)
+    TICK=${TICK:-10}
 fi
 threads "the main loop's start"
 n=0
@@ -1022,6 +1177,7 @@ while [ $n -lt ${ROUNDS:-100000} ]; do
     while [ $s -lt $st ]; do
         sleep $tk; s=$((s+tk))
         power_tick $tk
+        wtick $tk
     done
     gone
     [ -f "$C/wcp-ssh-off" ] && ssh_stop "wcp-ssh-off on the card" && SSHWANT=
@@ -1046,6 +1202,7 @@ while [ $n -lt ${ROUNDS:-100000} ]; do
     n=$((n+1))
 done
 say "== $(cat ${R}/proc/uptime) end of the test"
+dtrip "end of the test"
 threads "the end of the test"
 if [ -n "$DONGLE" ]; then
     ssh_stop "end of the test"

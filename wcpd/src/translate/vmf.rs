@@ -244,6 +244,10 @@ impl Msg {
             (195, 21) => "carplay_App: RES_ESTABLISH_CARPLAY",
             (130, 2) => "HMI asks connect_mgr for the name",
             (130, 3) => "HMI asks connect_mgr for the serial",
+            // the HMI's USB requests (docs/research/desay-mod-comparison.md rows 1 and 2): a reset of the current USB
+            // device, and a USB role switch (the port to device mode for an iPhone; it would cut the dongle off)
+            (130, 7) => "HMI asks connect_mgr for a USB device reset (dongle trip?)",
+            (130, 8) => "HMI asks connect_mgr for a USB ROLE SWITCH (dongle trip?)",
             _ => "",
         }
     }

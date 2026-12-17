@@ -38,6 +38,8 @@
 | [FINDINGS.md](research/FINDINGS.md) | What the 5614 software has and lacks |
 | [audio-format-research.md](research/audio-format-research.md) | Audio formats: PCM on the radio, AAC/Opus from the iPhone |
 | [auto-reconnect-plan.md](research/auto-reconnect-plan.md) | CarPlay coming back by itself after a start |
+| [desay-mod-comparison.md](research/desay-mod-comparison.md) | mofman's Desay mod compared with ours, row by row; USB role switch and power cut on 5614 |
+| [gap-analysis-w008.md](research/gap-analysis-w008.md) | What is still missing after W008: before the dongle trip, after it, later |
 | [alps-route-plan.md](research/alps-route-plan.md) | The Alps route: the radio's own Bluetooth instead of the dongle's |
 | [alps-bluetooth-research.md](research/alps-bluetooth-research.md) | Background research for the Alps route |
 | [phones-button-research.md](research/phones-button-research.md) | Research behind the "Phones" button |

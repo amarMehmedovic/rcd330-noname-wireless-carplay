@@ -20,7 +20,7 @@ like flashing VW's own 5614 update).** Paired phones are wiped by the update.
 1. Engine running. **No SD card** in the radio.
 2. Stick in. Hold **Setup** 5–6 s → Update software → pick the file → confirm → wait. It restarts by itself, maybe
    more than once. Do not switch off.
-3. Stick out. System information must show **`5614-W` + the build number** (e.g. `5614-W007`).
+3. Stick out. System information must show **`5614-W` + the build number** (e.g. `5614-W008`).
    Plain `5614` means our part was not installed: bring the stick back (`wcp-install.txt`).
 
 ## Test (5 minutes, 10 with the dongle)
@@ -32,6 +32,7 @@ like flashing VW's own 5614 update).** Paired phones are wiped by the update.
 4. After the restart:
    - without the dongle: cable CarPlay with music. Listen: sound normal? FM normal?
    - with the dongle: follow [DONGLE-TRIP.md](DONGLE-TRIP.md) (pair "RCD330 AIR" on the iPhone).
+     **Don't press Disconnect on App-Connect during a wireless session** (it probably cuts the USB port's power, and the dongle with it). End it on the iPhone.
 5. Keep the radio on until the time is up. Switching off early only loses the last minute of logs.
 6. Radio off, **card out**.
 

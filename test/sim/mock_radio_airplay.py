@@ -23,8 +23,8 @@ usage: mock_radio_airplay.py <result.json> [--port 5000] [--timeout 60] [--teard
           210.81 has no decoder: research §1)]
          [--record-audio (keep every audio stream's payload bytes in <result.json>.audio-<n>-<type>.raw, n = the
           order of the stream SETUPs, and arrival times in the result's `audio_runs`)]
-         [--mic-tone HZ (stream 100 with input: answer the first packet with 2 s of a 16 kHz mono sine, big-endian
-          16-bit PCM in 320-sample packets every 20 ms, as the radio's microphone path sends it: research §9.4)]
+         [--mic-tone HZ (stream 100 with input: answer the first packet with 2 s of a mono sine at the stream's rate
+          (16 kHz, or 24 kHz for format 0x40), big-endian 16-bit PCM in 20 ms packets (320 or 480 samples), as the radio's microphone path sends it: research §9.4)]
 A TEARDOWN with a `streams` list ends only those streams (their sockets close); only a TEARDOWN without one
 counts towards --teardowns.
 """
@@ -323,13 +323,16 @@ class Radio:
                     with LOCK: R['mic_sent_sha256'].append(hashlib.sha256(payload).hexdigest())
 
     def mic_tone(s, u, mic, run):
-        """2 s of a sine at MIC_TONE Hz, 16 kHz mono, big-endian, 320 samples per packet every 20 ms."""
+        """2 s of a sine at MIC_TONE Hz, mono at the stream's PCM rate (16 kHz, or 24 kHz for format 0x40), big-endian,
+        20 ms per packet (320 or 480 samples)."""
         import math
+        rate = 24000 if run and run.get('audioFormat') == 0x40 else 16000
+        n = rate // 50
         t0 = time.time()
         for i in range(100):
             if stop.is_set(): break
-            pcm = b''.join(struct.pack('>h', int(12000 * math.sin(2 * math.pi * MIC_TONE * (i * 320 + k) / 16000))) for k in range(320))
-            try: u.sendto(struct.pack('>BBHII', 0x80, 100, i, i * 320, 0) + pcm, mic)
+            pcm = b''.join(struct.pack('>h', int(12000 * math.sin(2 * math.pi * MIC_TONE * (i * n + k) / rate))) for k in range(n))
+            try: u.sendto(struct.pack('>BBHII', 0x80, 100, i, i * n, 0) + pcm, mic)
             except OSError: break
             with LOCK: run['mic_sent'] += 1
             time.sleep(max(0, t0 + (i + 1) * 0.02 - time.time()))

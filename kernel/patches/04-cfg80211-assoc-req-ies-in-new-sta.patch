@@ -1,0 +1,53 @@
+From: wcp
+Subject: cfg80211/nl80211: send the association request IEs with a new AP station
+
+Back-port of upstream 50d3dfb728e9 (Linux 3.1) to 3.0.35: a full-MAC AP driver (RTL8821CU with
+RTW_USE_CFG80211_STA_EVENT) passes the station's association request IEs in cfg80211_new_sta(), and
+nl80211 sends them as NL80211_ATTR_IE in the NEW_STATION event. hostapd needs them (RSN IE) to start
+the WPA2 4-way handshake for a station the driver associated itself.
+
+diff --git a/include/net/cfg80211.h b/include/net/cfg80211.h
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -426,6 +426,7 @@
+  * @STATION_INFO_RX_BITRATE: @rxrate fields are filled
+  * @STATION_INFO_BSS_PARAM: @bss_param filled
+  * @STATION_INFO_CONNECTED_TIME: @connected_time filled
++ * @STATION_INFO_ASSOC_REQ_IES: @assoc_req_ies filled
+  */
+ enum station_info_flags {
+ 	STATION_INFO_INACTIVE_TIME	= 1<<0,
+@@ -444,7 +445,8 @@
+ 	STATION_INFO_SIGNAL_AVG		= 1<<13,
+ 	STATION_INFO_RX_BITRATE		= 1<<14,
+ 	STATION_INFO_BSS_PARAM          = 1<<15,
+-	STATION_INFO_CONNECTED_TIME	= 1<<16
++	STATION_INFO_CONNECTED_TIME	= 1<<16,
++	STATION_INFO_ASSOC_REQ_IES	= 1<<17
+ };
+ 
+ /**
+@@ -558,6 +560,9 @@
+ 	struct sta_bss_parameters bss_param;
+ 
+ 	int generation;
++
++	const u8 *assoc_req_ies;
++	size_t assoc_req_ies_len;
+ };
+ 
+ /**
+diff --git a/net/wireless/nl80211.c b/net/wireless/nl80211.c
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -2212,6 +2212,10 @@
+ 		nla_nest_end(msg, bss_param);
+ 	}
+ 	nla_nest_end(msg, sinfoattr);
++
++	if ((sinfo->filled & STATION_INFO_ASSOC_REQ_IES) && sinfo->assoc_req_ies)
++		NLA_PUT(msg, NL80211_ATTR_IE, sinfo->assoc_req_ies_len,
++			sinfo->assoc_req_ies);
+ 
+ 	return genlmsg_end(msg, hdr);
+ 
